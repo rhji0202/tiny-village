@@ -1,6 +1,7 @@
 // 결말 맞히기. 보는 사람의 예상을 적어 두었다가 일이 끝나면 맞았는지 알려 준다.
 // 마을 상태는 읽기만 한다. 무엇을 고르든 마을의 역사는 달라지지 않는다.
 import { foesOf } from '../sim/bonds.js';
+import { trouble } from '../sim/events.js';
 
 /** 지금 이 질문에 걸 수 있는 내기. 결말을 분명히 가릴 수 있는 질문에만 있다 */
 export function betOn(v, question) {
@@ -44,6 +45,23 @@ export function betOn(v, question) {
       key: `feast:${feast.host}:${feast.day}:${foe.id}`,
       options: ['온다', '안 온다'],
       outcome: (now) => (now.feast === feast ? null : feast.ate.length ? feast.guests.includes(foe.id) : 'void'),
+    };
+  }
+  const t = trouble(v);
+  if (question.kind === 'famine' && t.peak < v.config.famineGuess && v.day < t.until) {
+    return {
+      key: `famine:${t.from}`,
+      options: ['오른다', '안 오른다'],
+      outcome: (now) => (t.peak >= now.config.famineGuess ? true : t.recovered === null ? null : false),
+    };
+  }
+  if (question.kind === 'plague') {
+    const many = Math.ceil(t.folk * v.config.plagueGuess);
+    if (t.sick.length >= many) return null;
+    return {
+      key: `plague:${t.from}`,
+      options: ['번진다', '안 번진다'],
+      outcome: () => (t.sick.length >= many ? true : t.recovered === null ? null : false),
     };
   }
   return null;

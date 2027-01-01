@@ -2,8 +2,9 @@
 import { bubbles, headTop, looksOf, PERSON, personSheet, SHIRTS, stageOf, tools } from './people.js';
 import { canvas, grain, rect } from './pixels.js';
 import { ageOf, bondOf, housemates, isBaby, isFriend, TALKS } from '../sim/bonds.js';
-import { along, FIELD, GATE, HOMES, KITCHEN, MAP, PLAZA, POND, route, spot, STALLS, TABLE, TILE, TREES, WELL } from './places.js';
-import { crop, drawGoods, ground, HOUSE, house, kitchen, KITCHEN_ART, STALL, stall, TREE, tree, well } from './scenery.js';
+import { inFamine, trouble } from '../sim/events.js';
+import { along, CART, FIELD, GATE, HOMES, KITCHEN, MAP, PLAZA, POND, route, spot, STALLS, TABLE, TILE, TREES, WELL } from './places.js';
+import { crop, drawGoods, ground, HOUSE, house, kitchen, KITCHEN_ART, STALL, stall, TREE, tree, WAGON, wagon, well } from './scenery.js';
 
 const INDOORS = new Set(['sleep', 'eat']);
 const TOOL = { farmer: 'hoe', woodcutter: 'axe', cook: 'ladle' };
@@ -28,6 +29,8 @@ export function createScene(village) {
     stalls: Object.fromEntries(STALLS.map((s) => [s.good, stall(s.good)])),
     trees: [0, 1, 2].map(tree),
     well: well(),
+    wagon: wagon(),
+    trader: personSheet({ id: 3, sex: 'm', job: 'trader', stage: 'adult', looks: { skin: 2, hair: 0 } }),
     tools: tools(),
     bubbles: bubbles(),
   };
@@ -97,6 +100,35 @@ export function createScene(village) {
   }
   village.residents.forEach(welcome);
 
+  // 떠돌이 상인: 올 때는 길목에서 걸어 들어오고, 갈 때는 걸어 나간다
+  let trader = village.trader ? { points: [CART] } : null;
+  function planTrader() {
+    if (village.trader) trader = { points: trader && !trader.leaving ? [CART] : route({ ...CART, x: -3 }, CART) };
+    else trader = trader && !trader.leaving ? { points: route(CART, { ...CART, x: -3 }), leaving: true } : null;
+  }
+  function wagonAt(t) {
+    const p = along(trader.points, t);
+    return { x: p.x * TILE, y: p.y * TILE, moving: trader.points.length > 1, leaving: Boolean(trader.leaving) };
+  }
+  function drawTrader(t, clock) {
+    const at = wagonAt(t);
+    const [x, y] = [Math.round(at.x), Math.round(at.y)];
+    const shake = at.moving ? Math.floor(clock * 8) % 2 : 0;
+    g.fillStyle = 'rgba(30,30,20,0.25)';
+    g.fillRect(x - 24, y - 2, 46, 4);
+    g.save();
+    // 나귀는 가는 쪽을 본다. 들어올 때는 오른쪽, 나갈 때와 서 있을 때는 왼쪽
+    if (at.moving && !at.leaving) {
+      g.translate(x, 0);
+      g.scale(-1, 1);
+      g.translate(-x, 0);
+    }
+    g.drawImage(art.wagon, x - WAGON.w / 2, y - WAGON.foot + shake);
+    g.restore();
+    const step = at.moving ? [1, 0, 2, 0][Math.floor(clock * 9) % 4] : 0;
+    g.drawImage(art.trader[at.moving ? (at.leaving ? 'left' : 'right') : 'down'][step], x + (at.moving && !at.leaving ? -2 : -14), y - PERSON.foot + 4);
+  }
+
   /** 오는 길을 보여 주지 않고 모두를 지금 있는 곳에 세운다 (최대 속도) */
   function settle() {
     reserveSeats();
@@ -107,12 +139,16 @@ export function createScene(village) {
       moves[r.id].end = r.task.kind === 'walk' ? spot(r, 'rest', r.place === 'home' ? family(r) : 0, slots.get(r.id)) : place(r);
     }
     plan();
+    trader = village.trader ? { points: [CART] } : null;
   }
 
+  let ready = false;
   /** 새로운 1시간이 시작될 때마다 부른다 */
   function plan() {
     reserveSeats();
     reserveSlots();
+    if (ready) planTrader();
+    ready = true;
     for (const r of village.residents) {
       if (!r.alive) continue;
       if (!moves[r.id]) welcome(r);
@@ -144,7 +180,7 @@ export function createScene(village) {
     const { kind } = r.task;
     const working = kind === 'work' && !p.moving;
     let { dir } = p;
-    if (!p.moving) dir = TALKS.has(kind) ? (r.id < r.task.with ? 'right' : 'left') : kind === 'feast' ? (r.id % 2 ? 'up' : 'down') : kind === 'trade' ? 'up' : kind === 'wed' ? (r.id === village.wedding.pair[0] ? 'right' : 'left') : working && r.job !== 'farmer' ? 'up' : 'down';
+    if (!p.moving) dir = TALKS.has(kind) ? (r.id < r.task.with ? 'right' : 'left') : kind === 'feast' ? (r.id % 2 ? 'up' : 'down') : kind === 'trade' ? 'up' : kind === 'browse' ? 'down' : kind === 'wed' ? (r.id === village.wedding.pair[0] ? 'right' : 'left') : working && r.job !== 'farmer' ? 'up' : 'down';
     const step = p.moving ? [1, 0, 2, 0][Math.floor(clock * 9 + r.id) % 4] : 0;
 
     g.fillStyle = 'rgba(30,30,20,0.25)';
@@ -195,6 +231,7 @@ export function createScene(village) {
     else if (r.mulling && Math.floor(clock / 2 + r.id) % 3 === 0) icon = 'think';
     else if (r.ill) icon = 'ill';
     else if (kind === 'trade' && !p.moving) icon = 'coin';
+    else if (kind === 'browse' && !p.moving) icon = 'wow';
     else if (kind === 'eat' && p.inside) icon = 'hungry';
     if (!icon) return;
     const lift = Math.round(Math.sin(clock * 2 + r.id));
@@ -300,6 +337,11 @@ export function createScene(village) {
           rect(g, lit ? '#fff3c0' : '#7895a5', x + wx, y + wy, 2, 2);
           rect(g, '#5e3d25', x + wx + 2, y + wy, 1, 5);
         }
+        if (folk.some((r) => r.ill?.plague)) {
+          // 앓는 사람이 있는 집: 문에 붉은 천을 두른 금줄을 친다
+          for (let i = 0; i < 16; i++) rect(g, '#e9dcc0', x + 14 + i, y + 29 + Math.round(Math.sin((i / 15) * Math.PI) * 2), 1, 1);
+          for (const i of [2, 7, 12]) rect(g, '#d8503f', x + 14 + i, y + 30 + (i === 7 ? 2 : 1), 2, 4);
+        }
         if (!folk.length) {
           // 빈집: 문과 창에 널을 댄다
           rect(g, '#5b4a3c', x + 18, y + 28, 8, 15);
@@ -334,13 +376,15 @@ export function createScene(village) {
       });
     }
     add(POND.y * TILE + 42, () => g.drawImage(art.well, Math.round(WELL.x * TILE), Math.round(WELL.y * TILE)));
+    const t0 = trouble(village);
+    const dry = t0?.kind === 'famine' && village.day < t0.until; // 시들기 시작할 때부터 다시 여물 때까지
     for (let row = 0; row < 8; row++) {
       const y = Math.round((FIELD.y + 0.35) * TILE + row * 8);
       add(y, () => {
         for (let i = 0; i < 48; i++) {
           const x = Math.round(FIELD.x * TILE) + 3 + i * 6;
           const stage = Math.floor((village.day / 4 + grain(Math.floor(i / 8), row >> 1, 20) * 4) % 4);
-          crop(g, x, y, stage, Math.sin(clock * 1.5 + i * 0.4 + row) > 0.4 ? 1 : 0);
+          crop(g, x, y, stage, Math.sin(clock * 1.5 + i * 0.4 + row) > 0.4 ? 1 : 0, dry && (inFamine(village) || (i * 7 + row) % 3 === 0));
         }
       });
     }
@@ -353,6 +397,7 @@ export function createScene(village) {
       if (!party) add(PLAZA.y * TILE + 70, () => lanterns(clock));
       add(12.9 * TILE, arch);
     }
+    if (trader) add(wagonAt(t).y, () => drawTrader(t, clock));
     for (const r of people) add(locate(r, t).y * TILE, () => person(r, t, clock, r.id === selectedId));
     const gloom = showNight ? darkness(village.hour + t) : 0;
     extra?.critters.place(add, g, clock, gloom > 0.6);
@@ -404,5 +449,12 @@ export function createScene(village) {
     return img.toDataURL();
   }
 
-  return { lookKey, weddingTime, partyTime, plan, settle, draw, pick, center, portrait, shirt: (r) => SHIRTS[r.id % SHIRTS.length][0] };
+  /** 떠돌이 상인의 수레 한가운데 (월드 픽셀). 없으면 null */
+  function wagonCenter(t) {
+    if (!trader) return null;
+    const at = wagonAt(t);
+    return { x: at.x, y: at.y - 14 };
+  }
+
+  return { lookKey, wagonCenter, weddingTime, partyTime, plan, settle, draw, pick, center, portrait, shirt: (r) => SHIRTS[r.id % SHIRTS.length][0] };
 }

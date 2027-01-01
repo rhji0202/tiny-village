@@ -41,6 +41,11 @@ const HATS = {
     palette: { y: '#3f6b4f', Y: '#2c4d39', r: '#d9d2b0' },
     front: ['............', '....yyyyy...', '..yyyyyyyy..', '..yyyyyyyy..', '..YYYYYYYY..'],
   },
+  // 떠돌이 상인의 챙 넓은 삿갓
+  trader: {
+    palette: { y: '#4a4038', Y: '#2f2822', r: '#d8503f' },
+    front: ['.....yy.....', '....yyyy....', '...rrrrrr...', 'yyyyyyyyyyyy', '.YYYYYYYYYY.'],
+  },
   cook: {
     palette: { y: '#fbf8ef', Y: '#d8d3c4', r: '#fbf8ef' },
     front: ['..yyyyyyyy..', '.yyyyyyyyyy.', '.yyYyyyyYyy.', '..yyyyyyyy..', '..YYYYYYYY..'],
@@ -126,6 +131,7 @@ const ICONS = {
   heart: ['.......', '.hh.hh.', 'hhhhhhh', 'hhhhhhh', '.hhhhh.', '..hhh..', '...h...'],
   angry: ['r.....r', '.r...r.', '..r.r..', '.......', '..r.r..', '.r...r.', 'r.....r'],
   ill: ['.......', '.ggggg.', 'ghhhhhg', 'ghhhhhg', 'wwwwwww', '.w...w.', '.......'],
+  wow: ['...r...', '...r...', '...r...', '...r...', '.......', '...r...', '.......'],
   rest: ['..g....', '.g..g..', '..g..g.', '.......', 'rrrrrr.', 'rrrrrrr', '.rrrr..'],
 };
 export function bubbles() {

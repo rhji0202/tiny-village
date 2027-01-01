@@ -48,8 +48,8 @@ for (const seed of SEEDS) {
         if (!r.alive) {
           if (!before?.alive) continue;
           count.deaths++;
-          assert.equal(r.cause, 'age', `${where}: ${r.name}의 죽음`);
-          assert.ok(age >= 60, `${where}: ${r.name}이(가) ${age}살에 늙어 죽었다`);
+          assert.ok(['age', 'plague'].includes(r.cause), `${where}: ${r.name}의 죽음 ${r.cause}`);
+          assert.ok(age >= 60, `${where}: ${r.name}이(가) ${age}살에 떠났다`);
           assert.equal(r.money, 0);
           assert.ok(!Object.keys(v.bonds).some((key) => key.split('-').includes(String(r.id))), `${where}: 떠난 사람과의 사이가 남아 있다`);
           continue;

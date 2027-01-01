@@ -81,8 +81,10 @@ export const canMarry = (v, a, b) => a.sex !== b.sex && isSingle(v, a) && isSing
 export const housemates = (v, home) => v.residents.filter((r) => r.alive && r.home === home);
 /** 집에 있는 음식. 한집 식구가 각자 사 온 것을 함께 먹는다 */
 export const homeFood = (v, r) => v.residents.reduce((sum, o) => (o.alive && o.home === r.home ? sum + o.goods.food : sum), 0);
-/** 집에 있는 곡식으로 쑬 수 있는 죽 그릇 수 */
-export const porridgeAt = (v, home) => housemates(v, home).reduce((sum, o) => sum + Math.floor(o.goods.grain / v.config.porridgeGrain), 0);
+/** 한집 식구가 가진 곡식을 모두 모은 것 */
+export const homeGrain = (v, home) => housemates(v, home).reduce((sum, o) => sum + o.goods.grain, 0);
+/** 집에 있는 곡식을 모아 쑬 수 있는 죽 그릇 수 */
+export const porridgeAt = (v, home) => Math.floor(homeGrain(v, home) / v.config.porridgeGrain);
 
 // ---------- 꿈 ----------
 

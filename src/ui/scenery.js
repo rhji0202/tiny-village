@@ -1,5 +1,5 @@
 // 환경과 건물 그림. 바닥은 한 번만 그려 두고, 건물과 나무는 앞뒤 순서에 맞춰 사람과 함께 그린다.
-import { blob, canvas, grain, outline, rect } from './pixels.js';
+import { blob, canvas, grain, outline, rect, stamp } from './pixels.js';
 import { FIELD, HOMES, KITCHEN, MAP, PLAZA, POND, ROADS, TILE } from './places.js';
 
 const LINE = '#33281f';
@@ -228,7 +228,42 @@ export function well() {
 }
 
 /** 밭의 곡식. stage 0(싹)~3(이삭) */
-export function crop(g, x, y, stage, sway) {
+/** 떠돌이 상인의 수레와 나귀 (왼쪽을 본다) */
+export const WAGON = { w: 52, h: 32, foot: 30 };
+export function wagon() {
+  const [img, g] = canvas(WAGON.w, WAGON.h);
+  // 차양과 기둥
+  for (let i = 0; i < 6; i++) rect(g, i % 2 ? '#fff6d8' : '#7a58b0', 22 + i * 4, 3, 4, 6);
+  rect(g, '#5d418a', 22, 9, 24, 1);
+  for (const x of [23, 43]) rect(g, '#7a5334', x, 9, 2, 9);
+  // 짐
+  rect(g, '#d8503f', 26, 13, 5, 5);
+  rect(g, '#eeb33b', 31, 11, 4, 7);
+  rect(g, '#2f9c8f', 36, 14, 6, 4);
+  rect(g, '#fff3c0', 32, 12, 1, 3);
+  // 수레와 바퀴
+  rect(g, '#9a6b3c', 21, 18, 26, 6);
+  rect(g, '#7a5334', 21, 22, 26, 2);
+  rect(g, '#7a5334', 13, 20, 8, 1);
+  for (const x of [26, 41]) {
+    blob(g, '#5b3a26', x, 25, 4, 4);
+    blob(g, '#c9a06a', x, 25, 2, 2);
+  }
+  // 나귀
+  stamp(g, ['.n..........', 'nnn.........', 'nnnn........', 'ennnnnnnnn..', 'mnnnnnnnnnn.', 'm.nnnnnnnn.n', '...nnnnnnn.n', '...n.n.n.n..', '...n.n.n.n..', '...n.n.n.n..', '...b.b.b.b..'], { n: '#8d8078', m: '#d9cfc2', e: '#2a211d', b: '#3a302a' }, 2, 18);
+  return outline(img, '#2b2320');
+}
+
+/** dry: 흉년이라 이삭이 시들었는지 */
+export function crop(g, x, y, stage, sway, dry = false) {
+  if (dry) {
+    // 군데군데 비고, 남은 것도 고개를 숙인다
+    if (grain(x, y, 31) < 0.35) return;
+    const tall = 3 + stage;
+    rect(g, '#b39556', x + 1, y - tall, 1, tall);
+    rect(g, '#d0b36f', x + 1 + (stage > 1 ? 1 : 0), y - tall, 2, 2);
+    return;
+  }
   if (stage === 0) {
     rect(g, '#8abf62', x, y - 2, 1, 2);
     rect(g, '#8abf62', x + 2, y - 2, 1, 1);

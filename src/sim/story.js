@@ -3,6 +3,7 @@
 import { buyOne, buyPrice, priceAt } from './market.js';
 import { chance, nextRandom, randInt, shuffled } from './rng.js';
 import { bondOf, canMarry, childrenOf, dreamProgress, foesOf, homeFood, housemates, isBaby, isChild, isFriend, isIll, kinship, kinWord, NATURES, setBond } from './bonds.js';
+import { trouble } from './events.js';
 import { GOODS, JOBS, josa } from './words.js';
 
 export function log(v, kind, text, who = null, other = null) {
@@ -28,7 +29,7 @@ export function greet(v, r) {
   const c = v.config;
   for (const o of v.residents) {
     if (!o.alive || o === r || bondOf(v, r.id, o.id)) continue;
-    setBond(v, r.id, o.id, { score: randInt(v, c.startBond), stage: 'plain', since: v.day, met: 0, madeUp: 0 });
+    setBond(v, r.id, o.id, { score: randInt(v, c.startBond), stage: 'plain', since: v.day, met: 0, madeUp: 0, told: -999 });
     if (kinship(v, r, o)) makeKin(v, r, o);
   }
 }
@@ -147,7 +148,7 @@ function lend(v, a, b) {
   if (isChild(a) || isChild(b) || bondOf(v, a.id, b.id).stage === 'family') return null; // 가족끼리는 빌리지 않고 그냥 준다
   const [rich, poor] = a.money > b.money ? [a, b] : [b, a];
   const trust = bondOf(v, a.id, b.id).score >= (rich.nature === 'warm' ? c.lendTrustWarm : c.lendTrust);
-  if (!trust || poor.nature === 'proud' || poor.money >= c.poorMoney || rich.money < c.lendMoney || v.feast?.host === rich.id || v.debts.some((d) => d.to === poor.id)) return null;
+  if (!trust || (poor.nature === 'proud' && bondOf(v, a.id, b.id).score < c.proudTrust) || poor.money >= c.poorMoney || rich.money < c.lendMoney || v.feast?.host === rich.id || v.debts.some((d) => d.to === poor.id)) return null;
   const amount = randInt(v, c.lendTens) * 10;
   rich.money -= amount;
   poor.money += amount;
@@ -187,8 +188,11 @@ export function meet(v, a, b) {
     if (chance(v, percent)) {
       talk('quarrel', cause[0], cause[1], '장터에서 말다툼하는 중', [cause[2], cause[3]]);
       const friends = isFriend(bond);
-      // 오랜 앙숙의 말다툼은 늘 있는 일이라 소식이 되지 않는다
-      if (bond.stage !== 'foe') log(v, 'quarrel', `${friends ? '친구 사이인 ' : ''}${josa(a.name, '과/와')} ${josa(b.name, '이/가')} 장터에서 말다툼했습니다. ${a.name}: “${cause[2]}”`, a.id, b.id);
+      // 오랜 앙숙의 말다툼과 얼마 전에 다툰 사이의 말다툼은 소식이 되지 않는다. 큰일이 묻히지 않게 한다
+      if (bond.stage !== 'foe' && v.day - bond.told >= c.quarrelNews) {
+        bond.told = v.day;
+        log(v, 'quarrel', `${friends ? '친구 사이인 ' : ''}${josa(a.name, '과/와')} ${josa(b.name, '이/가')} 장터에서 말다툼했습니다. ${a.name}: “${cause[2]}”`, a.id, b.id);
+      }
       shift(v, a, b, -randInt(v, c.quarrelHurt));
       return;
     }
@@ -264,7 +268,7 @@ function checkDream(v, r) {
   const [now, goal] = dreamProgress(v, r);
   if (now < goal) return;
   if (r.dream === 'feast') {
-    if (v.feast || v.day < v.nextFeast || v.wedding?.day === v.day + c.feastNotice) return; // 혼례와 겹치면 다음 날 다시 생각한다
+    if (v.feast || r.ill || trouble(v) || v.day < v.nextFeast || v.wedding?.day === v.day + c.feastNotice) return; // 혼례와 겹치면 다음 날 다시 생각한다
     v.feast = { host: r.id, day: v.day + c.feastNotice, skip: [], guests: [], ate: [] };
     log(v, 'feast', `${josa(r.name, '이/가')} ${c.feastNotice}일 뒤 저녁, 장터에서 잔치를 열겠다고 알렸습니다.`, r.id);
     return; // 잔치를 치러야 꿈을 이룬 것이다
@@ -319,6 +323,12 @@ export function eatAtFeast(v, r) {
 function feastMorning(v) {
   const host = v.residents[v.feast.host];
   if (v.feast.day !== v.day) return;
+  if (host.ill?.plague) {
+    log(v, 'feast', `${josa(host.name, '이/가')} 돌림병으로 앓아누워 오늘 잔치를 취소했습니다.`, host.id);
+    v.nextFeast = v.day + v.config.feastRetry;
+    v.feast = null;
+    return;
+  }
   if (host.money < foodBill(v, alive(v).filter((r) => canCome(v, r)).length) * v.config.feastSpare) {
     log(v, 'feast', `${josa(host.name, '은/는')} 음식을 넉넉히 마련하지 못해 오늘 잔치를 취소했습니다.`, host.id);
     v.nextFeast = v.day + v.config.feastRetry;

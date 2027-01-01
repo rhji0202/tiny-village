@@ -5,6 +5,7 @@ import { DAYS_PER_YEAR, HOURS_PER_DAY } from './config.js';
 import { expectedIncome } from './decide.js';
 import { buyPrice } from './market.js';
 import { chance, randInt } from './rng.js';
+import { trouble } from './events.js';
 import { giveNature, greet, log, makeKin, newDream, shift } from './story.js';
 import { JOBS, josa, NAMES } from './words.js';
 
@@ -33,6 +34,7 @@ export function makeResident(v, { sex, born, home, parents = [], spouse = null, 
     cause: null,
     parents,
     spouse,
+    keepsakes: [], // 간직한 물건 { name, from: 준 사람, day }
     expecting, // 아기가 태어날 날
     ill: null, // { until } 앓아누운 동안
     helped: -99, // 가족의 도움을 받은 소식을 마지막으로 전한 날
@@ -180,6 +182,13 @@ function court(v) {
   }
 }
 
+/** 앓는 동안에는 혼례를 올릴 수 없다 */
+function putOff(v, sick) {
+  v.wedding.day = Math.max(...sick.map((r) => r.ill.until)) + 1;
+  while (v.feast?.day === v.wedding.day) v.wedding.day++;
+  log(v, 'wedding', `${josa(sick[0].name, '이/가')} 앓아누워 혼례를 ${v.wedding.day - v.day}일 미뤘습니다.`, sick[0].id, v.wedding.pair.find((id) => id !== sick[0].id) ?? null);
+}
+
 function welcomeOutsider(v) {
   const c = v.config;
   const [id] = v.wedding.pair;
@@ -237,8 +246,10 @@ function healthOf(v, r) {
   const past = ageOf(v, r) - c.elderAge;
   if (r.ill) {
     if (v.day < r.ill.until) return;
+    const { plague, herb } = r.ill;
     r.ill = null;
-    if (chance(v, c.illDeathBase + c.illDeathPerYear * past)) die(v, r, 'age');
+    // 돌림병도 예순이 넘은 사람에게만 목숨이 걸린 병이다. 약초를 먹으면 반드시 낫는다
+    if (past >= 0 && !herb && chance(v, c.illDeathBase + c.illDeathPerYear * past)) die(v, r, plague ? 'plague' : 'age');
     else log(v, 'ill', `앓던 ${josa(r.name, '이/가')} 자리를 털고 일어났습니다.`, r.id);
     return;
   }
@@ -269,7 +280,14 @@ export function die(v, r, cause) {
     if (heirs.length) heirs[0].goods[good] += r.goods[good];
     r.goods[good] = 0;
   }
-  const how = cause === 'hunger' ? '굶주림 끝에' : `${age}살에`;
+  if (heirs.length) {
+    // 같은 물건이 여럿이면 하나만, 간직할 수 있는 만큼만 물려받는다
+    const own = heirs[0].keepsakes;
+    for (const k of r.keepsakes) if (own.length < v.config.keepsakeLimit && !own.some((o) => o.name === k.name)) own.push(k);
+  }
+  const t = trouble(v);
+  if (t && (cause === 'plague' || (cause === 'hunger' && t.kind === 'famine'))) t.dead++;
+  const how = cause === 'hunger' ? '굶주림 끝에' : cause === 'plague' ? `돌림병을 앓다 ${age}살에` : `${age}살에`;
   const names = heirs.slice(0, 2).map((o) => `${kinWord(v, r, o) ?? '가깝던 이웃'} ${o.name}`).join(', ');
   const left = money === 0 ? '' : ` 남긴 ${money}냥은 ${heirs.length ? `${names}${heirs.length > 2 ? ` 등 ${heirs.length}명이` : josa(heirs.at(-1).name, '이/가').slice(heirs.at(-1).name.length)} 물려받았습니다.` : '시장 금고로 갔습니다.'}`;
   log(v, 'death', `${josa(r.name, '이/가')} ${how} 세상을 떠났습니다.${left}`, r.id, heirs[0]?.id ?? null);
@@ -278,8 +296,8 @@ export function die(v, r, cause) {
     if (kin) o.grief = { who: `${kin} ${r.name}`, until: v.day + v.config.griefDays };
   }
 
-  Object.assign(r, { alive: false, died: v.day, cause, money: 0, ill: null, expecting: null, mulling: null, diary: [] });
-  r.task = { kind: 'dead', why: cause === 'hunger' ? '사흘 넘게 굶주리다 세상을 떠났습니다' : `${age}살에 세상을 떠났습니다`, doing: '' };
+  Object.assign(r, { alive: false, died: v.day, cause, money: 0, ill: null, expecting: null, mulling: null, diary: [], keepsakes: [] });
+  r.task = { kind: 'dead', why: cause === 'hunger' ? '사흘 넘게 굶주리다 세상을 떠났습니다' : `${cause === 'plague' ? '돌림병을 앓다 ' : ''}${age}살에 세상을 떠났습니다`, doing: '' };
   v.debts = v.debts.filter((d) => d.from !== r.id && d.to !== r.id);
   if (v.feast?.host === r.id) v.feast = null;
   if (v.wedding?.pair.includes(r.id)) v.wedding = null;
@@ -348,6 +366,8 @@ export function familyMorning(v) {
   }
   support(v);
   aid(v);
-  if (!v.wedding) court(v);
+  const sickOnes = v.wedding?.day === v.day ? v.wedding.pair.map((id) => v.residents[id]).filter((r) => r.ill) : [];
+  if (sickOnes.length) putOff(v, sickOnes);
+  else if (!v.wedding) court(v);
   else if (v.wedding.day === v.day && v.wedding.pair.length === 1) welcomeOutsider(v);
 }

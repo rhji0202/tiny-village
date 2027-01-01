@@ -92,7 +92,8 @@ test('먹지 못하거나 자지 못한 날은 이유와 함께 빠짐없이 기
 
 // 이유 문장마다 그 말이 참이 되는 조건. 여기 없는 문장이 나오면 실패한다.
 const TRUE_WHEN = [
-  [/^돈이 넉넉해서/, (v, r) => r.dayOff && r.money >= r.comfort * 0.8],
+  [/^돈이 넉넉해서/, (v, r) => r.dayOff && r.money >= r.comfort],
+  [/^하루 쉬기로 마음먹어서/, (v, r) => r.dayOff && r.money < r.comfort && r.money >= r.comfort * 0.8],
   [/^남은 돈이 얼마 없어서/, (v, r) => r.money < 3 * buyPrice(v, 'food')],
   [/^(\d+)냥을 모으고 싶어서/, (v, r, m) => r.money < Number(m[1])],
   [/^조금 더 모아 두고 싶어서/, (v, r) => r.money >= r.comfort * 0.8 && (r.task.to ?? r.place) === WORKPLACE[r.job]],

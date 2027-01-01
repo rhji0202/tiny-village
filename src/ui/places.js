@@ -12,31 +12,33 @@ export const STALLS = [
   { good: 'wood', x: 13.3, y: 12 },
 ];
 export const KITCHEN = { x: 17.9, y: 13 };
+export const WELL = { x: 2, y: 13.6 };
 export const POND = { x: 1.9, y: 12.6 };
 export const FIELD = { x: 0.6, y: 20.5, w: 18.8, h: 4 };
 export const TREES = [
   [0.9, 2.2], [2.6, 1.5], [4.3, 2.4], [6.1, 1.4], [7.8, 2.3], [9.6, 1.5], [11.4, 2.4], [13.2, 1.4], [15, 2.3], [16.9, 1.5], [18.8, 2.3],
   [1.5, 4.1], [18.6, 4.2], [5.2, 3.9], [14.3, 3.9], [9.8, 3.7],
-  [0.5, 10.6], [3, 10.7], [0.6, 15], [19.5, 10.4], [0.3, 7], [19.8, 7.2], [0.3, 17.4], [19.8, 17.4],
+  [0.5, 10.6], [2.2, 10.8], [0.6, 15], [19.5, 10.4], [0.3, 7], [19.8, 7.2], [0.3, 17.4], [19.8, 17.4],
 ];
 
-/** 그 장소에서 이 주민이 서는 자리. 열 명이 겹치지 않는다 */
-export function spot(r, kind = 'rest') {
+/** 그 장소에서 이 주민이 서는 자리. pair는 장터에서 이야기하는 짝들 가운데 몇 번째인지 */
+export function spot(r, kind = 'rest', pair = 0) {
   const i = r.id;
   if (r.place === 'home') return { ...HOMES[i % HOMES.length], x: HOMES[i % HOMES.length].x + (kind === 'rest' ? 0.9 : 0) };
   if (r.place === 'field') return { x: 1.7 + i * 1.85, y: 21.6 + (i % 2) * 1.6, road: ROADS.bottom };
   if (r.place === 'forest') return { x: 1.9 + i * 1.8, y: 4.9 - (i % 2) * 0.5, road: ROADS.forest };
-  if (r.place === 'kitchen') return { x: 16.3 + (i % 5) * 0.8, y: 13.9 + (i % 2) * 0.55, road: ROADS.middle };
+  if (r.place === 'kitchen') return { x: 16.2 + (i % 5) * 0.7, y: 13.9 + (i % 2) * 0.55, road: ROADS.middle };
   if (kind === 'chat') {
-    const pair = Math.min(i, r.task.with);
-    return { x: 5.6 + pair * 0.85 + (i === pair ? 0 : 1.4), y: 14 + (pair % 2) * 0.6, road: ROADS.middle };
+    const front = pair < 3;
+    return { x: (front ? 6.2 + pair * 3 : 7.7 + (pair - 3) * 3) + (i < r.task.with ? 0 : 1.5), y: front ? 14.6 : 13.8, road: ROADS.middle };
   }
-  if (kind === 'stroll') return { x: 5.7 + i * 0.95, y: 14.5, road: ROADS.middle };
+  if (kind === 'stroll') return { x: 14.4, y: 14.1, road: ROADS.middle };
   return { x: 5.9 + i * 0.9, y: 12.9 + (i % 2) * 0.5, road: ROADS.middle };
 }
 
 /** 건물을 뚫지 않고 길을 따라가는 꺾은선 */
 export function route(from, to) {
+  if (from.x === to.x && from.y === to.y) return [from];
   const points = [from];
   const plaza = (p) => p.road === ROADS.middle && p.x >= PLAZA.x && p.x <= PLAZA.x + PLAZA.w;
   if (from.road === to.road) {
@@ -53,6 +55,7 @@ export function route(from, to) {
 
 /** 꺾은선을 t(0~1)만큼 간 자리와 바라보는 방향 */
 export function along(points, t) {
+  if (points.length === 1) return { ...points[0], dir: 'down' };
   const lengths = points.slice(1).map((p, i) => Math.abs(p.x - points[i].x) + Math.abs(p.y - points[i].y));
   let left = lengths.reduce((a, b) => a + b, 0) * Math.min(1, t);
   let dir = 'down';

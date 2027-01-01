@@ -1,7 +1,7 @@
 // 마을 장면. 마을 상태를 읽어서 그리기만 하고, 상태는 절대 바꾸지 않는다.
 import { bubbles, PERSON, personSheet, SHIRTS, tools } from './people.js';
 import { canvas, grain, rect } from './pixels.js';
-import { along, FIELD, HOMES, KITCHEN, MAP, POND, route, spot, STALLS, TILE, TREES } from './places.js';
+import { along, FIELD, HOMES, KITCHEN, MAP, POND, route, spot, STALLS, TILE, TREES, WELL } from './places.js';
 import { crop, drawGoods, ground, HOUSE, house, kitchen, KITCHEN_ART, STALL, stall, TREE, tree, well } from './scenery.js';
 
 const INDOORS = new Set(['sleep', 'eat']);
@@ -39,20 +39,30 @@ export function createScene(village) {
   const [low, g] = canvas(WORLD.w, WORLD.h);
 
   // 화면에만 필요한 것: 이번 1시간 동안 누가 어디에서 어디로 움직이는지
+  /** 이야기하는 짝마다 장터에서 서로 다른 자리를 준다 */
+  const place = (r) => {
+    const pairs = village.residents.filter((o) => o.alive && o.task.kind === 'chat' && o.id < o.task.with).map((o) => o.id);
+    return spot(r, r.task.kind, r.task.kind === 'chat' ? pairs.indexOf(Math.min(r.id, r.task.with)) : 0);
+  };
   const moves = village.residents.map((r) => {
-    const here = spot(r, r.task.kind);
-    return { points: [here], end: here, seconds: 0, inside: INDOORS.has(r.task.kind) };
+    const here = place(r);
+    return { points: [here], end: here, walking: false, inside: INDOORS.has(r.task.kind) };
   });
+
+  /** 오는 길을 보여 주지 않고 모두를 지금 있는 곳에 세운다 (최대 속도) */
+  function settle() {
+    for (const r of village.residents) moves[r.id].end = r.task.kind === 'walk' ? spot(r) : place(r);
+    plan();
+  }
 
   /** 새로운 1시간이 시작될 때마다 부른다 */
   function plan() {
     for (const r of village.residents) {
       const m = moves[r.id];
       const walking = r.task.kind === 'walk';
-      const target = walking ? spot({ ...r, place: r.task.to }, 'rest') : spot(r, r.task.kind);
+      const target = walking ? spot({ ...r, place: r.task.to }, 'rest') : place(r);
       m.points = route(m.end, target);
       m.walking = walking;
-      m.wasInside = m.inside;
       m.inside = INDOORS.has(r.task.kind);
       m.end = target;
     }
@@ -64,7 +74,7 @@ export function createScene(village) {
     const m = moves[r.id];
     const k = m.walking ? t : t / MOVE_TIME;
     const p = along(m.points, k);
-    const still = m.points.at(-1).x === m.points[0].x && m.points.at(-1).y === m.points[0].y;
+    const still = m.points.length === 1;
     return { ...p, moving: !still && k < 1, inside: m.inside && (still || k >= 1) };
   }
 
@@ -149,7 +159,7 @@ export function createScene(village) {
   }
 
   /** t: 이번 1시간이 얼마나 지났는지 (0~1), clock: 움직임용 초 */
-  function draw(t, clock, selectedId) {
+  function draw(t, clock, selectedId, showNight = true) {
     const { residents, market, config } = village;
     const people = residents.filter((r) => r.alive);
     g.imageSmoothingEnabled = false;
@@ -202,7 +212,7 @@ export function createScene(village) {
         drawGoods(g, s.good, Math.min(1, market.stock[s.good] / (config.goods[s.good].target * 2)), x + STALL.shelf[0], y + STALL.shelf[1]);
       });
     }
-    add(POND.y * TILE + 42, () => g.drawImage(art.well, Math.round(2.9 * TILE), Math.round(13.6 * TILE)));
+    add(POND.y * TILE + 42, () => g.drawImage(art.well, Math.round(WELL.x * TILE), Math.round(WELL.y * TILE)));
     for (let row = 0; row < 8; row++) {
       const y = Math.round((FIELD.y + 0.35) * TILE + row * 8);
       add(y, () => {
@@ -216,7 +226,8 @@ export function createScene(village) {
     for (const r of people) add(locate(r, t).y * TILE, () => person(r, t, clock, r.id === selectedId));
     things.sort((a, b) => a.y - b.y).forEach((thing) => thing.paint());
 
-    const night = darkness(village.hour + t);
+    // 최대 속도에서는 낮밤이 번쩍이지 않게 늘 낮으로 그린다
+    const night = showNight ? darkness(village.hour + t) : 0;
     if (night > 0) {
       g.fillStyle = `rgba(24,28,78,${0.56 * night})`;
       g.fillRect(0, 0, WORLD.w, WORLD.h);
@@ -254,5 +265,5 @@ export function createScene(village) {
     return img.toDataURL();
   }
 
-  return { plan, draw, pick, center, portrait, shirt: (r) => SHIRTS[r.id % SHIRTS.length][0] };
+  return { plan, settle, draw, pick, center, portrait, shirt: (r) => SHIRTS[r.id % SHIRTS.length][0] };
 }

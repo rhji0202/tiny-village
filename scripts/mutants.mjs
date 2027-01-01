@@ -39,8 +39,8 @@ const mutants = [
   {
     name: '이유가 거짓이다: 빠듯한 주민도 돈이 넉넉하다고 말한다',
     file: 'src/sim/decide.js',
-    from: 'r.dayOff && r.money >= r.comfort * v.config.restUntil;',
-    to: 'r.dayOff;',
+    from: "r.money >= r.comfort ? '돈이 넉넉해서' : '하루 쉬기로 마음먹어서'",
+    to: "'돈이 넉넉해서'",
     caught: '주민이 말하는 이유는 사실이다',
   },
 ];

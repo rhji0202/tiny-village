@@ -29,6 +29,7 @@
 
   <div class="side">
     <section id="resident" class="card" aria-label="고른 주민"></section>
+    <section id="details" class="card" aria-label="고른 주민의 형편" hidden></section>
     <section class="card" aria-labelledby="people-title">
       <h2 id="people-title">주민</h2>
       <div id="people"></div>
@@ -53,6 +54,7 @@
     </form>
   </div>
 </main>
+<p id="spoken" class="unseen" aria-live="polite"></p>
 <noscript>이 페이지는 JavaScript가 있어야 움직입니다.</noscript>
 <script type="module" src="src/ui/main.js"></script>
 </body>

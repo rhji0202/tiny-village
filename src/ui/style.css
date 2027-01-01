@@ -10,6 +10,8 @@
   --gold: #eeb33b;
 }
 * { box-sizing: border-box; min-width: 0; }
+[hidden] { display: none !important; }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 html { background: var(--forest); }
 body {
   margin: 0;
@@ -25,8 +27,9 @@ main { max-width: 1180px; margin: 0 auto; }
 
 header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 10px 16px; color: var(--paper); }
 #when { font-variant-numeric: tabular-nums; }
-.map { background: #4c7a3a; }
-#village { display: block; width: 100%; aspect-ratio: 320 / 400; cursor: pointer; touch-action: manipulation; image-rendering: pixelated; }
+/* 작은 화면에서도 지도, 속도 단추, 고른 주민의 문장이 한눈에 들어오게 지도를 줄인다 */
+.map { width: min(100%, max(240px, calc((100vh - 206px) * 0.8))); width: min(100%, max(240px, calc((100svh - 206px) * 0.8))); margin: 0 auto; background: #4c7a3a; }
+#village { display: block; width: 100%; aspect-ratio: 320 / 400; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; image-rendering: pixelated; }
 
 .speeds { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; padding: 8px 12px; }
 button {
@@ -46,15 +49,15 @@ button[aria-pressed="true"] { background: var(--gold); color: var(--ink); }
 .side { display: grid; gap: 10px; padding: 0 12px 24px; align-content: start; }
 .card { background: var(--paper); border-radius: 12px; padding: 14px 16px; }
 
-#resident { min-height: 116px; }
+#resident { min-height: 84px; }
 #resident .who { display: flex; align-items: center; gap: 12px; }
 #resident img { width: 56px; height: 56px; image-rendering: pixelated; border-radius: 10px; background: #a9cf85; flex: none; }
 #resident .name { font-size: 15px; color: var(--soft); }
 #resident .name b { color: var(--ink); font-size: 18px; margin-right: 6px; }
 #resident .now { font-size: 17px; font-weight: 700; line-height: 1.4; }
-#resident dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; margin: 14px 0 0; }
-#resident dt { font-size: 14px; color: var(--soft); }
-#resident dd { margin: 0; font-variant-numeric: tabular-nums; }
+#details dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; margin: 0; }
+#details dt { font-size: 14px; color: var(--soft); }
+#details dd { margin: 0; font-variant-numeric: tabular-nums; }
 .meter { height: 8px; margin-top: 7px; border-radius: 4px; background: var(--line); overflow: hidden; }
 .meter i { display: block; height: 100%; background: #5d9440; }
 .meter.high i { background: var(--red); }
@@ -81,12 +84,19 @@ button[aria-pressed="true"] { background: var(--gold); color: var(--ink); }
 #seed { flex: 1 1 100px; height: 44px; padding: 0 12px; border: 1px solid #a99b7c; border-radius: 8px; background: #fff; color: inherit; font: inherit; }
 #seed-form #seed-error { color: var(--red); }
 
+@media (max-width: 819px) {
+  .side { display: contents; }
+  main { display: grid; gap: 10px; padding-bottom: 24px; }
+  .card { margin: 0 12px; }
+  #resident { position: sticky; bottom: 0; z-index: 1; margin: 0; padding: 10px 16px; padding-bottom: max(10px, env(safe-area-inset-bottom)); border-radius: 12px 12px 0 0; }
+  .speeds { padding-bottom: 0; }
+}
 @media (min-width: 820px) {
   main { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 20px; padding: 16px 20px; }
   .stage { position: sticky; top: 16px; align-self: start; width: min(100%, calc((100vh - 150px) * 0.8)); justify-self: end; }
   header { padding: 4px 2px 12px; }
   h1 { font-size: 28px; }
-  .map { border-radius: 14px; overflow: hidden; }
+  .map { width: 100%; border-radius: 14px; overflow: hidden; }
   .speeds { padding: 12px 0; }
   .side { padding: 0; }
 }

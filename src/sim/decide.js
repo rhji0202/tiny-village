@@ -137,7 +137,7 @@ export function decide(v, r) {
   let idleWhy = null;
   if (workTime && r.workedToday < hoursToWork(v, r)) {
     const made = JOBS[r.job].makes;
-    if (isResting(v, r)) idleWhy = '돈이 넉넉해서';
+    if (isResting(v, r)) idleWhy = r.money >= r.comfort ? '돈이 넉넉해서' : '하루 쉬기로 마음먹어서';
     else if (r.goods[made] >= c.storeLimit) idleWhy = `창고에 ${GOODS[made]} ${r.goods[made]}개가 쌓여서`;
     else if (r.job === 'cook' && !hasInputs(v, r)) {
       const plan = inputPlan(v, r);

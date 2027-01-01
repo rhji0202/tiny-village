@@ -1,7 +1,7 @@
 // 정적 파일 서버. node scripts/serve.mjs [포트]
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { extname, join, normalize } from 'node:path';
+import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -9,8 +9,9 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
 
 export function serve(port = 0) {
   const server = createServer(async (req, res) => {
-    const path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname));
-    const file = path.endsWith('/') ? 'index.html' : path.slice(1);
+    // GitHub Pages처럼 /tiny-village/ 아래에서도 열린다
+    const path = new URL(req.url, 'http://x').pathname.replace(/^\/tiny-village(?=\/)/, '');
+    const file = path === '/' ? 'index.html' : path.slice(1);
     // 페이지에 필요한 파일만 내보낸다
     if (!/^(index\.html|src\/[\w/]+\.(js|css))$/.test(file)) return res.writeHead(404).end();
     try {

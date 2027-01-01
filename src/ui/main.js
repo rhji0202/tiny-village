@@ -65,10 +65,12 @@ function meter(label, value, warnAt) {
 const fact = (label, value) => el('div', {}, el('dt', { textContent: label }), el('dd', { textContent: value }));
 
 function showResident() {
-  const box = $('resident');
+  const box = $('person');
   const details = $('details');
   details.hidden = !village.residents[selected]?.alive;
   const r = village.residents[selected];
+  $('follow').hidden = !r?.alive;
+  $('follow').setAttribute('aria-pressed', String(following));
   if (!r) {
     box.replaceChildren(el('p', { className: 'now', textContent: '주민을 눌러 보세요.' }), el('p', { textContent: openQuestions(village)[0]?.text ?? '지금 무엇을, 왜 하고 있는지 알려 줍니다.' }));
     return;
@@ -76,10 +78,7 @@ function showResident() {
   const title = el('p', { className: 'name' }, el('b', { textContent: r.name }), `${NATURES[r.nature]} ${JOBS[r.job].name}${r.master === r.job ? ' 명인' : ''}`);
   const now = el('p', { className: 'now', textContent: explain(r) });
   now.dataset.testid = 'now';
-  const who = el('div', { className: 'who' }, el('img', { src: portraits[r.id].src, alt: '' }), el('div', {}, title, now));
-  if (r.alive) who.append(followButton);
-  followButton.setAttribute('aria-pressed', String(following));
-  box.replaceChildren(who);
+  box.replaceChildren(el('div', { className: 'who' }, el('img', { src: portraits[r.id].src, alt: '' }), el('div', {}, title, now)));
   if (r.alive) {
     const parts = [];
     const store = Object.entries(GOODS).filter(([g]) => r.goods[g] > 0).map(([g, name]) => `${name} ${r.goods[g]}`).join(', ');
@@ -111,10 +110,11 @@ function showResident() {
   }
 }
 
-// 글자가 바뀔 때마다 새로 만들면 누르는 도중에 사라지므로 하나를 계속 쓴다
-const followButton = el('button', { type: 'button', id: 'follow', textContent: '따라가기' });
-followButton.addEventListener('click', () => {
+$('follow').addEventListener('click', () => {
   following = !following;
+  shot = null;
+  // 빨리 감으면 사람이 순식간에 건너다녀 따라가며 볼 수 없다
+  if (following && speed !== '0') setSpeed('1');
   dirty = true;
   showResident();
 });
@@ -169,7 +169,8 @@ function betRow({ bet, text }) {
   const mine = guesses.chosen(bet.key);
   if (mine !== undefined) return [el('p', { className: 'bet', textContent: `내 예상: ${bet.options[mine ? 0 : 1]}` })];
   const choose = (yes) => () => {
-    guesses.choose(bet, yes, text);
+    // 결과는 며칠 뒤에 알리므로 '내일' 같은 말은 뺀다
+    guesses.choose(bet, yes, text.replace(/(오늘|내일|\d+일 뒤)(까지| 저녁) /, ''));
     showQuestions();
   };
   return [el('div', { className: 'bet' }, '내 예상은', ...[true, false].map((yes) => el('button', { type: 'button', textContent: bet.options[yes ? 0 : 1], onclick: choose(yes) })))];
@@ -263,7 +264,7 @@ function direct(now) {
   eventSeen = village.events.at(-1) ?? null;
   if (calm.matches) return;
   events.forEach(celebrate);
-  if (!auto || speed !== '1' || (shot && now < shot.until)) return;
+  if (!auto || following || speed !== '1' || (shot && now < shot.until)) return;
   const acting = (kind) => village.residents.find((r) => r.alive && r.task.kind === kind);
   const talk = acting('quarrel') ?? acting('makeup');
   const news = events.find((e) => ['dream', 'debt', 'friend', 'job'].includes(e.kind) && e.who !== null);
@@ -278,9 +279,11 @@ function direct(now) {
 
 /** 카메라가 볼 곳. 없으면 마을 전체 */
 function aim(now) {
-  if (following && village.residents[selected]?.alive) return { ...pointOf([selected]), zoom: SCENE_ZOOM };
-  if (speed !== '1' && speed !== '0') shot = null;
-  if (!auto || !shot || (now >= shot.until && speed !== '0')) return null;
+  if (following && !village.residents[selected]?.alive) following = false;
+  if (following) return { ...pointOf([selected]), zoom: SCENE_ZOOM };
+  // 멈춘 동안에는 보던 장면을 붙들어 두고, 끝난 장면은 바로 잊는다. 나중에 멈췄을 때 되돌아가지 않게
+  if (shot && speed !== '0' && (speed !== '1' || now >= shot.until)) shot = null;
+  if (!auto || !shot) return null;
   if (!shot.ids.length) return { x: (PLAZA.x + PLAZA.w / 2) * TILE, y: (PLAZA.y + 2.4) * TILE, zoom: 1.75 };
   return { ...pointOf(shot.ids), zoom: SCENE_ZOOM };
 }
@@ -422,7 +425,7 @@ function paintHints(sx, sy, size, dpr) {
     ctx.fillText(text, x, y + size * 0.05);
   };
   ctx.font = `600 ${size}px ${getComputedStyle(document.body).fontFamily}`;
-  if (answer && performance.now() < answer.until) label(answer.say, sx(answer.x), sy(answer.y) - 20 * dpr);
+  if (answer) label(answer.say, sx(answer.x), sy(answer.y) - 20 * dpr);
   if (speed === '1' && everyoneAsleep()) label('모두 잠든 밤은 빨리 흘러갑니다', canvas.width / 2, canvas.height - size * 1.4);
 }
 
@@ -437,7 +440,16 @@ function frame(now) {
   last = now;
   if (speed !== '0' && !calm.matches) clock += seconds;
   const hours = advance(seconds, now);
-  if (speed !== '0' && !calm.matches) animate(seconds);
+  if (calm.matches) effects.clear();
+  else if (speed !== '0') animate(seconds);
+  else if (effects.count) {
+    effects.update(seconds); // 멈춘 채로 동물을 눌러도 하트는 사라진다
+    dirty = true;
+  }
+  if (answer && now >= answer.until) {
+    answer = null;
+    dirty = true;
+  }
   // 움직임을 줄여 달라고 한 사람에게는 미끄러지지 않고 바로 옮겨 보여 준다
   const target = aim(now);
   if (calm.matches) camera.jump(target);
@@ -492,6 +504,7 @@ canvas.addEventListener('click', (event) => {
 function setSpeed(value) {
   if (Number(speed) !== 1 && speed !== '0') toastSeen = village.events.at(-1) ?? null; // 빨리 감은 동안의 소식은 다시 띄우지 않는다
   speed = value;
+  if (speed === '10' || speed === 'max') following = false;
   dirty = true;
   showText();
   for (const b of document.querySelectorAll('[data-speed]')) b.setAttribute('aria-pressed', String(b.dataset.speed === value));

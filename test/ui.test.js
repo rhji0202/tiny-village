@@ -253,10 +253,30 @@ test('1배속에서 사건이 나면 다가가고, 자동 확대를 끄면 그�
       most = Math.max(most, await zoomOf(page));
       await page.waitForTimeout(200);
     }
+    if (on) {
+      // 장면이 끝나 마을 전체로 돌아온 뒤에 멈추면, 끝난 장면으로 되돌아가지 않는다
+      await page.waitForFunction(() => window.tinyVillage.view.zoom === 1, null, { timeout: 15000 });
+      await speed(page, 0);
+      await page.waitForTimeout(800);
+      assert.equal(await zoomOf(page), 1);
+    }
     assert.ok(on ? most > 1.5 : most === 1, `자동 확대 ${on}: ${most}배까지 다가갔다`);
     assert.deepEqual(problems, []);
     await page.close();
   }));
+});
+
+test('따라가기 단추는 글자가 바뀌는 동안에도 제자리에 남아 눌린다', async () => {
+  const { page } = await open({ viewport: { width: 1200, height: 800 } });
+  await page.locator('#people button').first().click();
+  await speed(page, 10);
+  await page.locator('#follow').focus();
+  await page.waitForTimeout(600);
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'follow');
+  await page.locator('#follow').click({ delay: 300 });
+  assert.equal(await page.locator('#follow').getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.locator('[data-speed="1"]').getAttribute('aria-pressed'), 'true');
+  await page.close();
 });
 
 test('결말을 맞혀 보면 점수가 남고, 마을의 역사는 달라지지 않는다', async () => {

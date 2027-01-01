@@ -6,12 +6,17 @@ import { foesOf } from '../sim/bonds.js';
 export function betOn(v, question) {
   const r = v.residents[question.who];
   if (question.kind === 'job' && r.mulling) {
-    const { mulling } = r;
+    const { mulling, job } = r;
     return {
       key: `job:${r.id}:${mulling.until}`,
       options: ['바꾼다', '그대로다'],
       // 마음을 정하면 mulling이 비워진다
-      outcome: () => (!r.alive ? 'void' : r.mulling === mulling ? null : r.job === mulling.job),
+      outcome: () => {
+        if (!r.alive) return 'void';
+        if (r.mulling === mulling) return null;
+        // 살림이 급해 엉뚱한 일로 옮겼다면 어느 쪽도 맞히지 못한 것이라 없던 일로 한다
+        return r.job === mulling.job || (r.job === job ? false : 'void');
+      },
     };
   }
   if (question.kind === 'debt') {

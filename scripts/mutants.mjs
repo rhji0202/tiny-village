@@ -2,7 +2,7 @@
 // 버그마다 "이 테스트가 실패해야 한다"를 정해 둔다. 엉뚱한 이유로 실패한 것은 잡은 것으로 치지 않는다.
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { execFile } from 'node:child_process';
-import { tmpdir } from 'node:os';
+import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -14,6 +14,46 @@ const mutants = [
     from: '  v.market.money += price;\n',
     to: '',
     caught: '매시간 돈이 보존되고',
+  },
+  {
+    name: '돈이 샌다: 떠난 사람의 돈을 아무도 물려받지 못한다',
+    file: 'src/sim/family.js',
+    from: '  heirs.forEach((o, i) => (o.money +=',
+    to: '  heirs.forEach((o, i) => (o.mourning =',
+    test: 'family',
+    caught: '떠난 사람의 돈과 물건은',
+  },
+  {
+    name: '친척끼리 혼인한다',
+    file: 'src/sim/bonds.js',
+    from: ' && !related(v, a, b)',
+    to: '',
+    test: 'family',
+    caught: '가족의 규칙이 지켜진다',
+  },
+  {
+    name: '늙어도 죽지 않는다',
+    file: 'src/sim/family.js',
+    from: "die(v, r, 'age');\n    else",
+    to: 'r.ill = null;\n    else',
+    test: 'family',
+    caught: '가족의 규칙이 지켜진다',
+  },
+  {
+    name: '어른을 잃은 아이를 아무도 거두지 않는다',
+    file: 'src/sim/family.js',
+    from: '  adopt(v, r.home);\n',
+    to: '',
+    test: 'family',
+    caught: '어른 없이 남은 아이는',
+  },
+  {
+    name: '이유가 거짓이다: 건강한 사람도 아프다고 말한다',
+    file: 'src/sim/decide.js',
+    from: "if (r.ill) idleWhy = '몸이 아파서';",
+    to: "if (r.ill || r.retired) idleWhy = '몸이 아파서';",
+    test: 'family',
+    caught: '가족의 규칙이 지켜진다',
   },
   {
     name: '돈이 샌다: 빌려준 사람의 돈이 줄지 않는다',
@@ -46,7 +86,7 @@ const mutants = [
   {
     name: '음식이 없어도 죽지 않는다',
     file: 'src/sim/village.js',
-    from: 'if (r.starving > c.starveHours) die(v, r);',
+    from: "if (r.starving > c.starveHours) die(v, r, 'hunger');",
     to: '',
     caught: '곡식 생산량을 0으로 바꾸면',
   },
@@ -59,9 +99,9 @@ const mutants = [
   },
 ];
 
-function failedTests(dir) {
+function failedTests(dir, file) {
   const { NODE_TEST_CONTEXT, ...env } = process.env;
-  const args = ['--test', '--test-reporter=tap', 'test/sim.test.js'];
+  const args = ['--test', '--test-reporter=tap', `test/${file}.test.js`];
   return new Promise((resolve) => {
     execFile(process.execPath, args, { cwd: dir, env, timeout: 300_000, maxBuffer: 1 << 26 }, (_, stdout) =>
       resolve([...stdout.matchAll(/^\s*not ok \d+ - (.*)$/gm)].map((m) => m[1])));
@@ -69,7 +109,7 @@ function failedTests(dir) {
 }
 
 let missed = 0;
-await Promise.all(mutants.map(async (m) => {
+async function plant(m) {
   const dir = mkdtempSync(join(tmpdir(), 'mutant-'));
   try {
     for (const part of ['src', 'test', 'package.json']) cpSync(join(root, part), join(dir, part), { recursive: true });
@@ -77,7 +117,7 @@ await Promise.all(mutants.map(async (m) => {
     const code = readFileSync(path, 'utf8');
     if (code.split(m.from).length !== 2) throw new Error(`버그를 심을 자리를 찾지 못했다: ${m.name}`);
     writeFileSync(path, code.replace(m.from, m.to));
-    const failed = await failedTests(dir);
+    const failed = await failedTests(dir, m.test ?? 'sim');
     const ok = failed.some((name) => name.includes(m.caught));
     if (!ok) missed++;
     console.log(`${ok ? '잡음  ' : '놓침  '}${m.name}`);
@@ -85,6 +125,11 @@ await Promise.all(mutants.map(async (m) => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}
+// 코어 수만큼만 함께 돌린다. 속도를 재는 테스트가 서로 방해하지 않게 한다
+const left = [...mutants];
+await Promise.all(Array.from({ length: availableParallelism() }, async () => {
+  while (left.length) await plant(left.shift());
 }));
 if (missed) {
   console.error(`테스트가 버그 ${missed}개를 놓쳤다`);

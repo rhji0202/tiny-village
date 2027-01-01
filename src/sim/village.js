@@ -1,11 +1,13 @@
 // 마을의 상태와 1시간의 흐름. 화면도 시계도 모른다.
 // 상태는 JSON으로 그대로 저장할 수 있는 값으로만 이루어진다.
-import { DEFAULT_CONFIG, HOURS_PER_DAY } from './config.js';
+import { DAYS_PER_YEAR, DEFAULT_CONFIG, HOURS_PER_DAY } from './config.js';
 import { chance, randInt, shuffled } from './rng.js';
 import { buyOne, buyPrice, canBuy, sellOne, sellPrice } from './market.js';
-import { bestJob, decide, expectedIncome, isPoor, isResting, mealsToKeep, wantsToSell } from './decide.js';
-import { GOODS, JOBS, NAMES, josa } from './words.js';
-import { eatAtFeast, giveNature, log, morning, pairUp, shareMeals, startBonds, watchFeast } from './story.js';
+import { bestJob, decide, expectedIncome, hoursToWork, isPoor, isResting, mealsToKeep, wantsGrain, wantsToSell } from './decide.js';
+import { GOODS, JOBS, josa } from './words.js';
+import { eatAtFeast, log, morning, pairUp, shareMeals, startBonds, watchFeast } from './story.js';
+import { ageOf, homeFood, housemates, isChild } from './bonds.js';
+import { die, familyMorning, makeResident, playTogether, randomSex, watchWedding } from './family.js';
 
 export function createVillage(seed = 1, overrides = {}) {
   if (!Number.isSafeInteger(seed)) throw new TypeError(`시드는 정수여야 합니다: ${seed}`);
@@ -26,59 +28,23 @@ export function createVillage(seed = 1, overrides = {}) {
     debts: [], // { from: 빌려준 사람, to: 빌린 사람, amount, due, late }
     feast: null, // 다가오는 잔치
     nextFeast: 0,
+    wedding: null, // 다가오는 혼례 { pair, day }
   };
   for (const good of Object.keys(GOODS)) {
     v.market.stock[good] = config.goods[good].start;
     v.market.usual[good] = v.market.yesterday[good] = sellPrice(v, good);
     v.market.mood[good] = 'normal';
   }
-  const names = shuffled(v, NAMES);
   const jobs = shuffled(v, config.startJobs);
-  for (let id = 0; id < config.population; id++) {
-    const bedtime = randInt(v, config.bedtime);
-    v.residents.push({
-      id,
-      name: names[id % names.length],
-      job: jobs[id % jobs.length],
-      alive: true,
-      place: 'home',
-      from: 'home',
-      money: randInt(v, config.startMoney),
-      goods: { grain: 0, wood: 0, food: randInt(v, config.startFood) },
-      progress: 0, // 만들다 만 것 (1000이면 1개)
-      hunger: randInt(v, config.startHunger),
-      fatigue: randInt(v, config.startFatigue),
-      starving: 0,
-      bedtime,
-      wake: bedtime + config.sleepHours - HOURS_PER_DAY,
-      workHours: randInt(v, config.workHours),
-      thrift: Math.round(randInt(v, config.comfortMoney) / 10) * 10, // 타고난 씀씀이
-      comfort: 0, // 지금 모으려는 돈. 꿈에 따라 늘어난다
-      pantry: randInt(v, config.pantry),
-      sociable: randInt(v, config.sociable),
-      talent: { farmer: randInt(v, config.talent), woodcutter: randInt(v, config.talent), cook: randInt(v, config.talent) },
-      workedToday: 0,
-      ateToday: 0,
-      sleptToday: 0,
-      dayOff: false,
-      outing: false,
-      jobSince: -99,
-      jobDays: 0, // 지금 일을 이어 온 날
-      master: null, // 명인이 된 직업
-      nature: null,
-      dream: null,
-      dreamGoal: 0,
-      dreamsDone: 0,
-      dreamed: {}, // 꿈마다 이룬 횟수
-      restedOn: 0,
-      mulling: null, // { job, until } 전직을 고민하는 중
-      broke: false,
-      hungerNote: '',
-      task: { kind: 'rest', why: '', doing: '' },
-      diary: [], // 최근에 한 일
-    });
+  const homes = shuffled(v, Array.from({ length: config.homes }, (_, i) => i));
+  for (const { age, home, sex, ...kin } of config.startFolk) {
+    const r = makeResident(v, { ...kin, home: homes[home], sex: sex ?? randomSex(v), born: -age * DAYS_PER_YEAR - randInt(v, [0, DAYS_PER_YEAR - 1]) + randInt(v, config.startAgeJitter) * DAYS_PER_YEAR });
+    if (age < config.adultAge) continue;
+    r.job = jobs.pop();
+    r.money = randInt(v, config.startMoney);
+    r.goods.food = randInt(v, config.startFood);
+    if (r.expecting) r.expecting = randInt(v, config.firstBirth);
   }
-  for (const r of v.residents) giveNature(v, r);
   startBonds(v);
   for (const r of v.residents) {
     planDay(v, r);
@@ -95,12 +61,18 @@ export const explain = (r) => (r.alive ? `${r.task.why} ${r.task.doing}` : r.tas
 /** 모두의 다음 1시간을 정한 뒤, 장터를 거니는 사람끼리 짝을 지어 이야기하게 한다 */
 function assignAll(v, people) {
   const before = people.map((r) => r.task.doing);
+  const plates = {}; // 집마다 이번 시간에 상에 오른 밥. 한 그릇을 둘이 먹겠다고 하지 않게 한다
   for (const r of people) {
-    const next = decide(v, r);
+    const next = decide(v, r, plates[r.home]);
+    if (next.kind === 'eat') {
+      plates[r.home] ??= { food: 0, porridge: 0 };
+      plates[r.home][next.porridge ? 'porridge' : 'food']++;
+    }
     r.from = r.place;
     r.task = next;
   }
   pairUp(v, people.filter((r) => r.task.kind === 'stroll'));
+  playTogether(v, people.filter((r) => r.task.kind === 'play'));
   people.forEach((r, i) => {
     if (r.task.doing === before[i]) return;
     r.diary.push({ day: v.day, hour: v.hour, text: explain(r) });
@@ -111,9 +83,10 @@ function assignAll(v, people) {
 /** 1시간이 흐른다: 하던 일의 결과 → 욕구 → 새 결정 */
 export function step(v) {
   // 시장에 먼저 닿는 사람이 늘 같지 않도록 순서를 돌린다
-  const n = v.residents.length;
-  const order = v.residents.map((_, i) => v.residents[(i + v.day + v.hour) % n]).filter((r) => r.alive);
-  for (const r of order) finish(v, r);
+  const living = v.residents.filter((r) => r.alive);
+  const order = living.map((_, i) => living[(i + v.day + v.hour) % living.length]);
+  // 상에 앉은 사람이 먼저다. 그 사이 식구가 장터에서 남은 곡식을 팔아 빈 그릇이 되지 않게
+  for (const eating of [true, false]) for (const r of order) if ((r.task.kind === 'eat') === eating) finish(v, r);
   for (const r of order) feel(v, r);
   v.hour++;
   if (v.hour === HOURS_PER_DAY) {
@@ -121,11 +94,15 @@ export function step(v) {
     endDay(v);
   }
   for (const r of order) if (r.alive && v.hour === r.wake) wakeUp(v, r);
-  if (v.hour === v.config.newsHour) morning(v);
+  if (v.hour === v.config.newsHour) {
+    morning(v);
+    familyMorning(v);
+  }
   if (v.config.shareHours.includes(v.hour)) shareMeals(v);
   watchMarket(v);
   watchFeast(v);
-  assignAll(v, order.filter((r) => r.alive));
+  watchWedding(v);
+  assignAll(v, [...order, ...v.residents.filter((r) => !order.includes(r))].filter((r) => r.alive));
 }
 
 export function run(v, hours) {
@@ -136,18 +113,29 @@ export function run(v, hours) {
 function finish(v, r) {
   const { kind } = r.task;
   if (kind === 'walk') r.place = r.task.to;
-  else if (kind === 'eat') {
-    r.goods.food--;
-    r.hunger = Math.max(0, r.hunger - v.config.mealRelief);
-    r.ateToday++;
-  } else if (kind === 'feast') {
-    if (eatAtFeast(v, r)) {
-      r.hunger = Math.max(0, r.hunger - v.config.mealRelief);
-      r.ateToday++;
+  else if (kind === 'eat' && r.task.porridge) {
+    const pot = housemates(v, r.home).find((o) => o.goods.grain >= v.config.porridgeGrain);
+    if (pot) {
+      pot.goods.grain -= v.config.porridgeGrain;
+      fill(v, r);
     }
+  } else if (kind === 'eat') {
+    // 제가 사 온 것부터, 없으면 가장 넉넉한 식구의 것을 먹는다
+    const cook = r.goods.food > 0 ? r : housemates(v, r.home).reduce((a, b) => (b.goods.food > a.goods.food ? b : a), r);
+    if (cook.goods.food > 0) {
+      cook.goods.food--;
+      fill(v, r);
+    }
+  } else if (kind === 'feast') {
+    if (eatAtFeast(v, r)) fill(v, r);
   } else if (kind === 'sleep') r.sleptToday++;
   else if (kind === 'work') work(v, r);
   else if (kind === 'trade') trade(v, r);
+}
+
+function fill(v, r) {
+  r.hunger = Math.max(0, r.hunger - (isChild(r) ? v.config.childMealRelief : v.config.mealRelief));
+  r.ateToday++;
 }
 
 function work(v, r) {
@@ -173,7 +161,8 @@ function trade(v, r) {
   for (const [good, count] of wantsToSell(v, r)) {
     for (let i = 0; i < count; i++) if (!sellOne(v, r, good)) break;
   }
-  while (r.goods.food < mealsToKeep(v, r) && canBuy(v, r, 'food')) buyOne(v, r, 'food');
+  while (homeFood(v, r) < mealsToKeep(v, r) && canBuy(v, r, 'food')) buyOne(v, r, 'food');
+  if (wantsGrain(v, r)) for (let i = 0; i < v.config.porridgeGrain * 2; i++) if (!buyOne(v, r, 'grain')) break;
   // 잔치를 여는 날에는 음식값을 재료에 쓰지 않는다
   const saving = v.feast?.host === r.id && v.feast.day === v.day;
   if (r.job === 'cook' && !isResting(v, r) && !saving) buyInputs(v, r);
@@ -182,58 +171,65 @@ function trade(v, r) {
 /** 며칠 치 재료를, 남는 장사일 때만, 밥값은 남겨 두고 산다 */
 function buyInputs(v, r) {
   const { recipe, cookPerHour, cookSupplyDays } = v.config;
-  const batches = Math.ceil((cookSupplyDays * r.workHours * cookPerHour) / 1000);
+  const batches = Math.ceil((cookSupplyDays * hoursToWork(v, r) * cookPerHour) / 1000);
   for (let b = 1; b <= batches; b++) {
     const need = { grain: recipe.grain * b - r.goods.grain, wood: recipe.wood * b - r.goods.wood };
     if (need.grain <= 0 && need.wood <= 0) continue;
     if (v.market.stock.grain < need.grain || v.market.stock.wood < need.wood) break;
     const cost = Math.max(0, need.grain) * buyPrice(v, 'grain') + Math.max(0, need.wood) * buyPrice(v, 'wood');
-    const mealMoney = r.goods.food > 0 ? 0 : buyPrice(v, 'food');
+    const mealMoney = homeFood(v, r) > 0 ? 0 : buyPrice(v, 'food');
     const worth = recipe.food * sellPrice(v, 'food');
-    const needForSelf = r.goods.food < v.config.mealsPerDay && b === 1;
+    const needForSelf = homeFood(v, r) < v.config.mealsPerDay && b === 1;
     if (!needForSelf && (worth - cost < v.config.cookMinGain || r.money - cost < mealMoney)) break;
     for (const good of ['grain', 'wood']) for (let i = 0; i < need[good]; i++) buyOne(v, r, good);
   }
 }
 
+/** 배고픈 채로 못 먹고 있는 까닭. 그때 하던 일보다 음식과 돈이 없었다는 사실을 먼저 적는다 */
+function hungerWhy(v, r) {
+  const doing = r.task.why && explain(r);
+  if (homeFood(v, r) > 0) return doing;
+  if (v.market.stock.food === 0) return '집에도 시장에도 음식이 없어서';
+  const purse = Math.max(...housemates(v, r.home).filter((o) => o === r || !isChild(o)).map((o) => o.money));
+  return purse < buyPrice(v, 'food') ? '집에 음식이 없고 음식 살 돈도 모자라서' : /음식이 없/.test(doing) ? doing : doing && `집에 음식이 없는데 ${doing}`;
+}
+
 function feel(v, r) {
   const c = v.config;
   const asleep = r.task.kind === 'sleep';
-  if (r.task.kind !== 'eat' && r.task.kind !== 'feast') r.hunger = Math.min(100, r.hunger + (asleep ? c.hungerAsleep : c.hungerAwake));
+  if (r.task.kind !== 'eat' && r.task.kind !== 'feast') r.hunger = Math.min(100, r.hunger + (asleep ? c.hungerAsleep : isChild(r) ? c.childHungerAwake : c.hungerAwake));
   const tired = asleep ? c.fatigueSleep : c.fatigueAwake + (r.task.kind === 'work' ? c.fatigueWork : 0);
   r.fatigue = Math.max(0, Math.min(100, r.fatigue + tired));
-  if (r.hunger >= 60 && !asleep) r.hungerNote = explain(r);
+  if (r.hunger >= 60 && !asleep) r.hungerNote = hungerWhy(v, r) || r.hungerNote;
   r.starving = r.hunger >= 100 ? r.starving + 1 : 0;
-  if (r.starving > c.starveHours) die(v, r);
-}
-
-function die(v, r) {
-  r.alive = false;
-  r.task = { kind: 'dead', why: '사흘 넘게 굶주리다 세상을 떠났습니다', doing: '' };
-  v.market.money += r.money; // 남긴 돈은 시장 금고로 간다. 사라지지 않는다.
-  log(v, 'death', `${josa(r.name, '이/가')} 굶주림 끝에 세상을 떠났습니다. 남긴 돈 ${r.money}냥은 시장 금고로 갔습니다.`, r.id);
-  r.money = 0;
-  v.debts = v.debts.filter((d) => d.from !== r.id && d.to !== r.id);
-  if (v.feast?.host === r.id) v.feast = null;
+  if (r.starving > c.starveHours) die(v, r, 'hunger');
 }
 
 function planDay(v, r) {
   const c = v.config;
+  r.outing = chance(v, r.sociable);
+  if (isChild(r)) return;
   const made = JOBS[r.job].makes;
   const busy = sellPrice(v, made) > c.goods[made].base * Math.min(c.richStillWorksMax, (c.richStillWorksAbove * r.money) / r.comfort);
+  // 일흔이 넘으면 살림이 빠듯할 때만 일한다
+  r.retired = ageOf(v, r) >= c.retireAge && !isPoor(v, r);
   r.dayOff = r.money >= r.comfort && !busy;
-  r.outing = chance(v, r.sociable);
 }
 
 /** 잠에서 깰 무렵, 오늘 일할지와 이 일을 계속할지를 정한다 */
 function wakeUp(v, r) {
   planDay(v, r);
+  if (isChild(r)) return;
   if (r.dayOff) {
     // 쉬는 날은 흔하니, 오랜만에 쉴 때만 소식이 된다
     if ((r.restedOn === 0 || v.day - r.restedOn > v.config.news.restAfterDays)) log(v, 'rest', `${josa(r.name, '이/가')} ${r.money}냥을 모아 ${r.restedOn ? '오랜만에' : '처음으로'} 일을 쉽니다.`, r.id);
     r.restedOn = v.day;
   }
-  considerJob(v, r);
+  if (!r.retired && !r.ill) considerJob(v, r);
+  else if (r.mulling) {
+    log(v, 'job', `${josa(r.name, '은/는')} ${r.ill ? '몸이 아파' : '나이가 들어'} ${josa(JOBS[r.mulling.job].name, '이/가')} 되려던 마음을 접었습니다.`, r.id);
+    r.mulling = null;
+  }
 }
 
 const richestOf = (v) => v.residents.filter((r) => r.alive).reduce((a, b) => (a && a.money >= b.money ? a : b), null);
@@ -256,7 +252,7 @@ function endDay(v) {
   for (const r of v.residents) {
     if (!r.alive) continue;
     r.workedToday = r.ateToday = r.sleptToday = 0;
-    const broke = r.money < buyPrice(v, 'food') && r.goods.food === 0;
+    const broke = !isChild(r) && homeFood(v, r) === 0 && housemates(v, r.home).every((o) => o.money < buyPrice(v, 'food'));
     if (broke && !r.broke) log(v, 'hunger', `${josa(r.name, '은/는')} 음식도, 음식 살 돈도 떨어졌습니다.`, r.id);
     r.broke = broke;
   }
@@ -282,17 +278,18 @@ function changeJob(v, r, job) {
 function considerJob(v, r) {
   const c = v.config;
   const poor = isPoor(v, r);
+  const short = homeFood(v, r) < c.mealsPerDay * housemates(v, r.home).length; // 집에 하루치 끼니도 없는지
   const lastOne = !v.residents.some((o) => o.alive && o.id !== r.id && o.job === r.job);
   const was = JOBS[r.job].name;
 
   // 음식이 동나면 재료를 구할 수 있는 사람이 스스로 솥을 건다
-  if (r.job !== 'cook' && r.goods.food < c.mealsPerDay && v.market.stock.food < c.shelfEmpty && expectedIncome(v, r, 'cook') > 0) {
+  if (r.job !== 'cook' && short && v.market.stock.food < c.shelfEmpty && expectedIncome(v, r, 'cook') > 0) {
     changeJob(v, r, 'cook');
     log(v, 'job', `시장에 음식이 없자 ${josa(r.name, '이/가')} ${was} 일을 놓고 직접 요리하기로 했습니다.`, r.id);
     return;
   }
   // 지금 일로는 한 푼도 벌 수 없다
-  if (expectedIncome(v, r, r.job) === 0 && r.goods.food < c.mealsPerDay) {
+  if (expectedIncome(v, r, r.job) === 0 && short) {
     const job = bestJob(v, r);
     if (job === r.job) return;
     changeJob(v, r, job);

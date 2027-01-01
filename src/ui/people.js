@@ -55,12 +55,31 @@ const PANTS = ['#4b4138', '#3b4a63', '#5c4a3a', '#54504a'];
 
 export const PERSON = { w: 16, h: 24, foot: 22 };
 
+const GRAY = ['#c9c6bf', '#a19d95'];
+
+/** 타고난 생김새. 피부와 머리색은 부모 가운데 한 사람을 닮는다. 상태에 없는 것은 번호로 정하므로 늘 같다 */
+export function looksOf(residents, r) {
+  if (!r.parents.length) return { skin: (r.id * 3 + 1) % SKIN.length, hair: (r.id * 5 + 2) % HAIR.length };
+  const [a, b] = r.parents.map((id) => looksOf(residents, residents[id]));
+  return { skin: (r.id % 2 ? a : b).skin, hair: ((r.id >> 1) % 2 ? a : b).hair };
+}
+/** 키와 머리색이 달라지는 나이대 */
+export const stageOf = (age) => (age < 10 ? 'small' : age < 15 ? 'teen' : age < 60 ? 'adult' : 'elder');
+// 나이대마다 머리, 몸, 다리를 그리는 높이와 쓰는 줄
+const BUILD = {
+  small: { head: 9, body: 17, bodyRows: [0, 3, 4], legs: 20, legRows: [1, 2] },
+  teen: { head: 7, body: 15, bodyRows: [0, 1, 3, 4], legs: 19, legRows: [0, 1, 2] },
+  adult: { head: 5, body: 13, bodyRows: [0, 1, 2, 3, 4], legs: 19, legRows: [0, 1, 2] },
+};
+export const headTop = (stage) => (BUILD[stage] ?? BUILD.adult).head - 3;
+
 /** 주민 한 명의 모든 그림: sheet[방향][발 0~2]. 왼쪽은 오른쪽을 뒤집어 쓴다 */
-export function personSheet(id, job) {
-  const [s, S] = SKIN[(id * 3 + 1) % SKIN.length];
-  const [h, H] = HAIR[(id * 5 + 2) % HAIR.length];
+export function personSheet({ id, sex, job, stage, looks }) {
+  const build = BUILD[stage] ?? BUILD.adult;
+  const [s, S] = SKIN[looks.skin];
+  const [h, H] = stage === 'elder' ? GRAY : HAIR[looks.hair];
   const [c, C] = SHIRTS[id % SHIRTS.length];
-  const style = id % 3; // 짧은 머리, 긴 머리, 올린 머리
+  const style = sex === 'f' ? 1 + (id % 2) : 0; // 짧은 머리, 긴 머리, 올린 머리
   const palette = { s, S, h, H, c, C, e: '#2a211d', p: PANTS[id % PANTS.length], b: '#33271f', a: '#fbf8ef' };
   const sheet = {};
   for (const [dir, art, flip] of [['down', 'front', false], ['up', 'back', false], ['right', 'side', false], ['left', 'side', true]]) {
@@ -68,12 +87,12 @@ export function personSheet(id, job) {
       const [img, ctx] = canvas(PERSON.w, PERSON.h);
       const bob = step ? 0 : 1; // 걸을 때 몸이 살짝 들린다
       const put = (rows, y, pal = palette) => stamp(ctx, rows, pal, 2, y, flip);
-      put(legs, 19);
-      put(BODY[art], 13 + bob);
+      put(build.legRows.map((i) => legs[i]), build.legs);
+      put(build.bodyRows.map((i) => BODY[art][i]), build.body + bob);
       if (job === 'cook') put(APRON[art], 13 + bob);
-      put(HEAD[art], 5 + bob);
-      if (style === 1) put(LONG[art], 5 + bob);
-      if (style === 2 && !job) put(BUN[art], 3 + bob);
+      put(HEAD[art], build.head + bob);
+      if (style === 1) put(LONG[art], build.head + bob);
+      if (style === 2 && !job) put(BUN[art], build.head - 2 + bob);
       if (job) put(HATS[job].front, 2 + bob, HATS[job].palette);
       return outline(img, '#2b2320');
     });
@@ -106,6 +125,7 @@ const ICONS = {
   sleep: ['.......', '.bbbbb.', '....b..', '...b...', '..b....', '.bbbbb.', '.......'],
   heart: ['.......', '.hh.hh.', 'hhhhhhh', 'hhhhhhh', '.hhhhh.', '..hhh..', '...h...'],
   angry: ['r.....r', '.r...r.', '..r.r..', '.......', '..r.r..', '.r...r.', 'r.....r'],
+  ill: ['.......', '.ggggg.', 'ghhhhhg', 'ghhhhhg', 'wwwwwww', '.w...w.', '.......'],
   rest: ['..g....', '.g..g..', '..g..g.', '.......', 'rrrrrr.', 'rrrrrrr', '.rrrr..'],
 };
 export function bubbles() {

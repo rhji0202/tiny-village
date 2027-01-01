@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { HOURS_PER_YEAR } from '../src/sim/config.js';
-import { openQuestions } from '../src/sim/story.js';
+import { openQuestions } from '../src/sim/questions.js';
 import { createVillage, step } from '../src/sim/village.js';
 import { betOn, createGuesses } from '../src/ui/guesses.js';
 
@@ -42,4 +42,18 @@ test('결말 맞히기는 마을 소식과 똑같이 채점한다', () => {
     }
   }
   for (const kind of ['job', 'debt', 'feast']) for (const right of [true, false]) assert.ok(answers[`${kind} ${right}`] > 0, `${kind} ${right}인 결말을 보지 못했다`);
+});
+
+test('돈을 빌린 둘이 부부가 되어 빚이 없어지면 맞고 틀림을 가리지 않는다', () => {
+  for (const marry of [true, false]) {
+    const v = createVillage(1);
+    const debt = { from: 0, to: 1, amount: 80, due: 30, late: 0 };
+    v.debts = [debt];
+    const guesses = createGuesses();
+    guesses.choose(betOn(v, { kind: 'debt', who: 1 }), true, '빚');
+    assert.deepEqual(guesses.settle(v), []);
+    v.debts = [];
+    if (marry) [v.residents[0].spouse, v.residents[1].spouse] = [1, 0];
+    assert.equal(guesses.settle(v).length, marry ? 0 : 1);
+  }
 });

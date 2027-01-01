@@ -6,9 +6,22 @@ export const DAYS_PER_YEAR = 360;
 export const HOURS_PER_YEAR = HOURS_PER_DAY * DAYS_PER_YEAR;
 
 export const DEFAULT_CONFIG = {
-  population: 10,
   startHour: 6, // 첫날은 아침 6시에 시작한다
-  startJobs: ['farmer', 'farmer', 'farmer', 'farmer', 'woodcutter', 'woodcutter', 'woodcutter', 'cook', 'cook', 'cook'],
+  // 처음 사는 사람들: 혼자 사는 둘, 노부부, 곧 아기가 태어날 젊은 부부와 아이, 다 큰 자식을 둔 부부
+  startFolk: [
+    { age: 23, sex: 'f', home: 0 },
+    { age: 27, sex: 'm', home: 1, parents: [2, 3] },
+    { age: 62, sex: 'm', home: 2, spouse: 3 },
+    { age: 59, sex: 'f', home: 2, spouse: 2 },
+    { age: 35, sex: 'm', home: 3, spouse: 5, parents: [2, 3] },
+    { age: 32, sex: 'f', home: 3, spouse: 4, expecting: true },
+    { age: 8, home: 3, parents: [4, 5] },
+    { age: 45, sex: 'm', home: 4, spouse: 8 },
+    { age: 42, sex: 'f', home: 4, spouse: 7 },
+    { age: 19, home: 4, parents: [7, 8] },
+  ],
+  startAgeJitter: [-2, 2],
+  startJobs: ['farmer', 'farmer', 'farmer', 'farmer', 'woodcutter', 'woodcutter', 'woodcutter', 'cook', 'cook'],
 
   // 욕구 (0~100)
   hungerAwake: 4, // 깨어 있을 때 시간당
@@ -39,10 +52,11 @@ export const DEFAULT_CONFIG = {
   outingHour: 15,
 
   // 생산: 재능 100인 사람이 1시간 일한 결과 (1000 = 1개)
-  grainPerHour: 1000,
-  woodPerHour: 620,
-  cookPerHour: 750, // 요리 1회분
+  grainPerHour: 1300,
+  woodPerHour: 800,
+  cookPerHour: 950, // 요리 1회분
   recipe: { grain: 2, wood: 1, food: 2 },
+  porridgeGrain: 2, // 음식을 살 수 없을 때 집에서 쑤는 죽 한 그릇. 요리사의 음식보다 곡식이 두 배 든다
 
   // 시장: 재고가 target이면 base 가격, 비면 3배까지 오르고 쌓이면 내린다
   goods: {
@@ -102,6 +116,7 @@ export const DEFAULT_CONFIG = {
   // 성격과 꿈
   chattySociable: 25,
   dreams: { rich: 900, feast: 480, friends: 3, master: 100 }, // 돈(냥), 돈(냥), 친구 수, 날수
+  feastPerGuest: 42, // 주민이 많아지면 잔치에 드는 돈도 는다
   dreamSteps: { rich: 250, friends: 1 }, // 한 번 이룬 꿈을 다시 꾸면 이만큼 더 크게 꾼다
   dreamNear: 0.66, // 이만큼 왔으면 이룰지 궁금해진다
 
@@ -130,7 +145,7 @@ export const DEFAULT_CONFIG = {
 
   // 빌린 돈
   lendMoney: 260, // 이보다 많이 가진 사람만 빌려준다
-  lendTrust: 15,
+  lendTrust: 2, // 사이가 나쁘지만 않으면 빌려준다
   lendTrustWarm: 0,
   lendTens: [5, 9], // 10냥 단위
   lendDays: 8,
@@ -142,7 +157,7 @@ export const DEFAULT_CONFIG = {
   brokenPromise: 20,
 
   // 밥 나누기: 이 시각에, 살 길 없이 배고픈 이웃이 있으면 음식이 넉넉한 사람이 한 끼를 준다
-  shareHours: [9, 18],
+  shareHours: [9, 13, 18],
   shareFrom: 3,
   shareWarmth: 12,
 
@@ -155,6 +170,64 @@ export const DEFAULT_CONFIG = {
   feastRetry: 5,
   feastWarmth: 6,
   foeComes: 40, // 앙숙의 잔치에도 갈 확률(%)
+
+  // 나이
+  homes: 10,
+  adultAge: 15, // 일을 시작하는 나이
+  playAge: 4, // 밖에 나가 노는 나이
+  playHours: [9, 17],
+  childHungerAwake: 3, // 아이는 덜 먹는다
+  childMealRelief: 70,
+  childBedtime: 20,
+  mateMeals: 2, // 함께 사는 어른 한 명마다 집에 더 두는 끼니
+  childMeals: 1, // 아이 한 명마다
+  elderAge: 60, // 이때부터 일을 줄이고, 앓아누울 수 있다
+  elderHoursLess: 3,
+  retireAge: 70, // 살림이 빠듯하지 않으면 일을 놓는다
+  illBase: 10, // 예순에 한 해 동안 앓아누울 확률(%)
+  illPerYear: 4, // 한 살 더 먹을 때마다 더해진다
+  illDays: [5, 10],
+  illDeathBase: 20, // 예순에 앓다가 떠날 확률(%)
+  illDeathPerYear: 2.5,
+  griefDays: 3,
+
+  // 혼인
+  marryAge: [19, 45],
+  marryGap: 14, // 나이 차이의 한계
+  courtWarmth: 3, // 혼인할 수 있는 사이는 만날 때마다 더 가까워진다
+  courtAt: 40, // 이만큼 가까우면 청혼할 수 있다
+  courtHint: 20, // 이만큼 가까우면 둘의 앞날이 궁금해진다
+  proposeChance: 8, // 하루에 청혼할 확률(%)
+  outsideAge: 24, // 마을에 짝이 될 사람이 없으면 이웃 마을에서 찾는다
+  outsideAgeAnyway: 30, // 있어도 인연이 닿지 않으면 밖에서 찾는다
+  outsideChance: 1,
+  outsideRoom: 14, // 주민이 이만큼이면 밖에서 더 오지 않는다
+  outsideRoomChildless: 18, // 다만 아기를 가질 만한 부부가 마을에 없으면 이만큼까지 온다
+  weddingNotice: 5,
+  weddingHours: [14, 16],
+  kinBond: 60,
+
+  // 출생
+  birthAge: [19, 43], // 어머니의 나이
+  birthGap: 2, // 아이 사이의 터울 (년)
+  babyMoney: 250, // 집안에 이만큼은 있어야 아기를 가진다
+  birthYearly: 70, // 마을에 아이가 없을 때 한 부부에게 한 해 동안 아기가 생길 확률(%)
+  villageGap: 3, // 마을의 막내가 이만큼 자라야 다음 아기가 생긴다 (년). 한꺼번에 태어나 한꺼번에 늙는 것을 막는다
+  enoughKids: 5, // 아이가 많을수록 줄어, 이만큼이면 생기지 않는다
+  fullVillage: 20, // 이보다 많아지지 않는다
+  pregnancyDays: 270,
+  firstBirth: [4, 6], // 첫해 아기가 태어나는 날
+  talentDrift: 10, // 부모 재능의 가운데에서 이만큼 벗어날 수 있다
+  followParent: 1.4, // 벌이가 이만큼까지 적어도 부모의 일을 잇는다
+
+  // 가족끼리 돕기: 살림이 빠듯한 식구에게 준다
+  supportMoney: 220, // 이보다 많이 가진 가족만
+  supportBelow: 70, // 이보다 적게 가졌을 때
+  supportGift: 60,
+  aidMoney: 300, // 음식도 돈도 떨어진 집은 이만큼 가진 이웃이 돕는다
+  aidPerChild: 30,
+  aidWarmth: 8,
+  supportNews: 360, // 같은 사람을 돕는 소식은 이만큼 지나야 다시 전한다
 
   newsHour: 9, // 빚을 갚고 잔치를 알리는 시각
   maxEvents: 120,

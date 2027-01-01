@@ -21,16 +21,16 @@ export const TREES = [
   [0.5, 10.6], [2.2, 10.8], [0.6, 15], [19.5, 10.4], [0.3, 7], [19.8, 7.2], [0.3, 17.4], [19.8, 17.4],
 ];
 
-/** 그 장소에서 이 주민이 서는 자리. pair는 장터에서 이야기하는 짝들 가운데 몇 번째인지 */
-export function spot(r, kind = 'rest', pair = 0) {
+/** 그 장소에서 이 주민이 서는 자리. turn은 부엌에 있는 사람, 장터에서 이야기하는 짝 가운데 몇 번째인지 */
+export function spot(r, kind = 'rest', turn = 0) {
   const i = r.id;
   if (r.place === 'home') return { ...HOMES[i % HOMES.length], x: HOMES[i % HOMES.length].x + (kind === 'rest' ? 0.9 : 0) };
   if (r.place === 'field') return { x: 1.7 + i * 1.85, y: 21.6 + (i % 2) * 1.6, road: ROADS.bottom };
   if (r.place === 'forest') return { x: 1.9 + i * 1.8, y: 4.9 - (i % 2) * 0.5, road: ROADS.forest };
-  if (r.place === 'kitchen') return { x: 16.2 + (i % 5) * 0.7, y: 13.9 + (i % 2) * 0.55, road: ROADS.middle };
+  if (r.place === 'kitchen') return { x: 16.3 + (turn % 3) * 1.3 + (turn > 2 ? 0.65 : 0), y: 13.7 + Math.floor(turn / 3) * 0.8, road: ROADS.middle };
   if (kind === 'chat') {
-    const front = pair < 3;
-    return { x: (front ? 6.2 + pair * 3 : 7.7 + (pair - 3) * 3) + (i < r.task.with ? 0 : 1.5), y: front ? 14.6 : 13.8, road: ROADS.middle };
+    const front = turn < 3;
+    return { x: (front ? 6.2 + turn * 3 : 7.7 + (turn - 3) * 3) + (i < r.task.with ? 0 : 1.5), y: front ? 14.6 : 13.8, road: ROADS.middle };
   }
   if (kind === 'stroll') return { x: 14.4, y: 14.1, road: ROADS.middle };
   return { x: 5.9 + i * 0.9, y: 12.9 + (i % 2) * 0.5, road: ROADS.middle };

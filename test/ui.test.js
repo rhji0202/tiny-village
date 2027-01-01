@@ -12,7 +12,7 @@ import { HOMES, route, TILE } from '../src/ui/places.js';
 const phone = (width, height) => ({ viewport: { width, height }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
 const PHONE = phone(390, 844);
 // 브라우저 막대가 차지하는 높이를 뺀 실제 크기들도 본다
-const PHONES = [PHONE, phone(390, 664), phone(375, 553), phone(360, 640)];
+const PHONES = [PHONE, phone(390, 664), phone(375, 553), phone(360, 640), phone(740, 340), phone(844, 340)];
 let browser;
 let server;
 let base;
@@ -52,7 +52,7 @@ const shirtPixels = (page, r) =>
     const { data } = canvas.getContext('2d').getImageData((at.x - box.left) * scale - size / 2, (at.y - box.top) * scale - size / 2, size, size);
     let count = 0;
     for (let i = 0; i < data.length; i += 4) if (color.every((c, k) => data[i + k] === c)) count++;
-    return count;
+    return count / (canvas.width / 320) ** 2; // 화면 크기와 상관없이 원래 그림의 픽셀 수로
   }, { id: r.id, color: [1, 3, 5].map((i) => parseInt(SHIRTS[r.id][0].slice(i, i + 2), 16)) });
 
 async function tapEveryone(page, { daylight = false } = {}) {
@@ -61,7 +61,7 @@ async function tapEveryone(page, { daylight = false } = {}) {
   for (const r of v.residents.filter((one) => one.alive)) {
     const at = await page.evaluate((id) => window.tinyVillage.whereIs(id), r.id);
     await page.touchscreen.tap(at.x, at.y);
-    if (daylight && !['eat', 'sleep'].includes(r.task.kind)) assert.ok((await shirtPixels(page, r)) > 20, `${r.name}: 누른 자리에 그려져 있지 않다`);
+    if (daylight && !['eat', 'sleep'].includes(r.task.kind)) assert.ok((await shirtPixels(page, r)) > 6, `${r.name}: 누른 자리에 그려져 있지 않다`);
     const now = page.getByTestId('now');
     assert.equal(await now.textContent(), explain(r));
     assert.equal(await page.locator('#resident .name b').textContent(), r.name);
@@ -97,6 +97,52 @@ test('휴대폰 크기 화면에서 주민을 누르면 지금 하는 일과 이
     assert.deepEqual(problems, []);
     await page.close();
   }));
+});
+
+test('목록까지 내려가서 이름을 눌러도 문장이 보인다', async () => {
+  for (const size of [phone(390, 664), phone(844, 340)]) {
+    const { page } = await open(size);
+    await speed(page, 0);
+    const name = page.locator('#people button').last();
+    await name.scrollIntoViewIfNeeded();
+    await page.evaluate(() => scrollBy(0, 120));
+    const before = await name.boundingBox();
+    await name.tap();
+    const now = await page.getByTestId('now').boundingBox();
+    assert.ok(now.y >= 0 && now.y + now.height <= size.viewport.height, '문장이 화면 밖에 있다');
+    assert.ok(Math.abs((await name.boundingBox()).y - before.y) < 2, '누르는 순간 목록이 밀린다');
+    await page.close();
+  }
+});
+
+test('남이 부엌을 드나들어도 요리하던 사람은 제자리에 있다', async () => {
+  const { page } = await open();
+  await speed(page, 10);
+  const moved = await page.evaluate(async () => {
+    const seen = new Map();
+    const found = [];
+    let arrivals = 0;
+    let crowd = 0;
+    while (window.tinyVillage.state.day < 5) {
+      await new Promise((next) => setTimeout(next, 30));
+      const v = window.tinyVillage.state;
+      const cooks = v.residents.filter((r) => r.place === 'kitchen' && r.task.kind === 'work');
+      if (cooks.length > crowd && crowd > 0) arrivals++;
+      crowd = cooks.length;
+      for (const r of v.residents) {
+        if (!cooks.includes(r)) { seen.delete(r.id); continue; }
+        const at = window.tinyVillage.whereIs(r.id);
+        const was = seen.get(r.id);
+        // 막 도착한 첫 시간은 빼고, 이어서 일하는 동안만 본다
+        if (was && v.hour !== was.since && was.at && Math.hypot(at.x - was.at.x, at.y - was.at.y) > 0.5) found.push(`${v.day}일 ${v.hour}시 ${r.name}`);
+        seen.set(r.id, { since: was?.since ?? v.hour, at: was && v.hour !== was.since ? at : null });
+      }
+    }
+    return { found, arrivals };
+  });
+  assert.ok(moved.arrivals > 0, '다른 요리사가 오는 경우를 보지 못했다');
+  assert.deepEqual(moved.found, []);
+  await page.close();
 });
 
 test('한자리에 머무는 주민은 움직이지 않고, 집에 있는 주민은 자기 집에 있다', async () => {

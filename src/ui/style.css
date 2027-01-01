@@ -84,14 +84,25 @@ button[aria-pressed="true"] { background: var(--gold); color: var(--ink); }
 #seed { flex: 1 1 100px; height: 44px; padding: 0 12px; border: 1px solid #a99b7c; border-radius: 8px; background: #fff; color: inherit; font: inherit; }
 #seed-form #seed-error { color: var(--red); }
 
-@media (max-width: 819px) {
+@media (max-width: 819px), (max-height: 500px) and (orientation: landscape) {
   .side { display: contents; }
   main { display: grid; gap: 10px; padding-bottom: 24px; }
   .card { margin: 0 12px; }
-  #resident { position: sticky; bottom: 0; z-index: 1; margin: 0; padding: 10px 16px; padding-bottom: max(10px, env(safe-area-inset-bottom)); border-radius: 12px 12px 0 0; }
+  #resident { position: sticky; top: 0; bottom: 0; z-index: 1; margin: 0; padding: 10px 16px; padding-bottom: max(10px, env(safe-area-inset-bottom)); border-radius: 12px 12px 0 0; }
   .speeds { padding-bottom: 0; }
 }
-@media (min-width: 820px) {
+/* 가로로 눕힌 휴대폰: 지도와 글을 나란히 */
+@media (max-height: 500px) and (orientation: landscape) {
+  main { grid-template-columns: 250px minmax(0, 1fr); align-items: start; }
+  .stage { grid-row: 1 / span 6; position: sticky; top: 0; }
+  header, .speeds { padding-left: 8px; padding-right: 8px; }
+  header { padding-block: 4px; flex-wrap: wrap; gap: 0 10px; font-size: 14px; }
+  h1 { font-size: 16px; }
+  .speeds button { padding: 0; font-size: 14px; }
+  .map { width: min(100%, calc((100vh - 90px) * 0.8)); width: min(100%, calc((100svh - 90px) * 0.8)); }
+  #resident { bottom: auto; border-radius: 0 0 12px 12px; }
+}
+@media (min-width: 820px) and (min-height: 501px), (min-width: 820px) and (orientation: portrait) {
   main { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 20px; padding: 16px 20px; }
   .stage { position: sticky; top: 16px; align-self: start; width: min(100%, calc((100vh - 150px) * 0.8)); justify-self: end; }
   header { padding: 4px 2px 12px; }

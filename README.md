@@ -2,6 +2,8 @@
 
 주민 10명이 스스로 먹고, 일하고, 거래하며 살아가는 시뮬레이션입니다. 목표와 완료 기준은 [docs/PRODUCT.md](docs/PRODUCT.md)에 있습니다.
 
+**[마을 보러 가기](https://rhji0202.github.io/tiny-village/)**
+
 Node 22 이상이 필요합니다. 화면은 빌드 없이 그대로 열립니다.
 
 - `npm start`: http://localhost:8080 에서 마을 보기

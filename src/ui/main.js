@@ -5,7 +5,12 @@ import { createVillage, explain, step } from '../sim/village.js';
 import { GOODS, JOBS, josa } from '../sim/words.js';
 import { bondOf, dreamProgress, dreamText, foesOf, friendsOf, NATURES, STAGES, TALKS } from '../sim/bonds.js';
 import { openQuestions } from '../sim/story.js';
-import { createScene, WORLD } from './scene.js';
+import { createCamera } from './camera.js';
+import { createCritters } from './critters.js';
+import { createEffects } from './effects.js';
+import { betOn, createGuesses } from './guesses.js';
+import { createScene, darkness, WORLD } from './scene.js';
+import { PLAZA, TILE } from './places.js';
 
 const SECONDS_PER_HOUR = 2; // 1배속에서 마을의 1시간
 const MAX_HOURS_PER_FRAME = 13; // 최대 속도. 1년이 11초쯤이라 소식을 눈으로 좇을 수 있다
@@ -22,6 +27,13 @@ let last = null;
 let clock = 0;
 let lastPanel = -1;
 let textDue = false;
+
+const camera = createCamera(WORLD);
+const effects = createEffects();
+const critters = createCritters();
+const guesses = createGuesses();
+let following = false; // 고른 주민을 카메라가 따라가는지
+let auto = true; // 사건이 나면 다가가는지
 
 const canvas = $('village');
 const ctx = canvas.getContext('2d');
@@ -53,10 +65,12 @@ function meter(label, value, warnAt) {
 const fact = (label, value) => el('div', {}, el('dt', { textContent: label }), el('dd', { textContent: value }));
 
 function showResident() {
-  const box = $('resident');
+  const box = $('person');
   const details = $('details');
   details.hidden = !village.residents[selected]?.alive;
   const r = village.residents[selected];
+  $('follow').hidden = !r?.alive;
+  $('follow').setAttribute('aria-pressed', String(following));
   if (!r) {
     box.replaceChildren(el('p', { className: 'now', textContent: '주민을 눌러 보세요.' }), el('p', { textContent: openQuestions(village)[0]?.text ?? '지금 무엇을, 왜 하고 있는지 알려 줍니다.' }));
     return;
@@ -95,6 +109,15 @@ function showResident() {
     details.replaceChildren(...parts);
   }
 }
+
+$('follow').addEventListener('click', () => {
+  following = !following;
+  shot = null;
+  // 빨리 감으면 사람이 순식간에 건너다녀 따라가며 볼 수 없다
+  if (following && speed !== '0') setSpeed('1');
+  dirty = true;
+  showResident();
+});
 
 let portraits = [];
 let buttons = [];
@@ -140,15 +163,35 @@ function showMarket() {
   }));
 }
 
+/** 결말을 맞혀 보는 칸 */
+function betRow({ bet, text }) {
+  if (!bet) return [];
+  const mine = guesses.chosen(bet.key);
+  if (mine !== undefined) return [el('p', { className: 'bet', textContent: `내 예상: ${bet.options[mine ? 0 : 1]}` })];
+  const choose = (yes) => () => {
+    // 결과는 며칠 뒤에 알리므로 '내일' 같은 말은 뺀다
+    guesses.choose(bet, yes, text.replace(/(오늘|내일|\d+일 뒤)(까지| 저녁) /, ''));
+    showQuestions();
+  };
+  return [el('div', { className: 'bet' }, '내 예상은', ...[true, false].map((yes) => el('button', { type: 'button', textContent: bet.options[yes ? 0 : 1], onclick: choose(yes) })))];
+}
+const results = []; // 아직 알리지 않은 결과
+function checkGuesses() {
+  for (const done of guesses.settle(village)) {
+    results.push({ kind: done.right ? 'right' : 'quarrel', who: null, other: null, text: `${done.right ? '맞혔어요!' : '빗나갔어요.'} ${done.text} → ${done.answer}` });
+    $('score').textContent = `지금까지 ${guesses.score.total}번 가운데 ${guesses.score.right}번 맞혔습니다.`;
+  }
+}
+
 /** 결말이 궁금한 일. 누르면 그 사람을 고른다 */
 function showQuestions() {
-  const list = openQuestions(village).slice(0, 3);
+  const list = openQuestions(village).slice(0, 3).map((q) => ({ ...q, bet: betOn(village, q) }));
   const box = $('questions');
-  const shown = list.map((q) => q.text).join('|');
+  const shown = list.map((q) => `${q.text}${q.bet?.key}${guesses.chosen(q.bet?.key)}`).join('|');
   if (box.dataset.shown === shown) return; // 누르는 도중에 단추가 바뀌지 않게
   box.dataset.shown = shown;
   box.replaceChildren(...(list.length
-    ? list.map((q) => el('button', { type: 'button', onclick: () => select(q.who) }, el('img', { src: portraits[q.who].src, alt: '' }), el('span', { textContent: q.text })))
+    ? list.flatMap((q) => [el('button', { type: 'button', onclick: () => select(q.who) }, el('img', { src: portraits[q.who].src, alt: '' }), el('span', { textContent: q.text })), ...betRow(q)])
     : [el('p', { textContent: '지금은 모두 평온합니다.' })]));
 }
 
@@ -163,12 +206,13 @@ function showToast(now) {
   const at = village.events.indexOf(toastSeen);
   const fresh = village.events.slice(at + 1).filter((e) => BIG.has(e.kind));
   // 밀린 소식이 많으면 가장 최근 것만 보여 준다
-  const next = speed === '1' ? fresh[0] : fresh.at(-1);
+  const result = results.shift();
+  const next = result ?? (speed === '1' ? fresh[0] : fresh.at(-1));
   if (!next) {
     box.hidden = true;
     return;
   }
-  toastSeen = next;
+  if (!result) toastSeen = next;
   toastUntil = now + TOAST_SECONDS * 1000;
   box.className = next.kind;
   box.replaceChildren(...[next.who, next.other].filter((id) => id !== null).map((id) => el('img', { src: portraits[id].src, alt: '' })), el('span', { textContent: next.text }));
@@ -184,27 +228,114 @@ function showText() {
   showMarket();
 }
 
+// ---------- 사건의 장면 ----------
+
+const SCENE_SECONDS = 3.4;
+const SCENE_ZOOM = 2.3;
+const SCENE_PACE = 0.45; // 장면을 보는 동안은 시간이 천천히 흐른다
+const SLEEP_PACE = 5; // 모두 잠든 밤은 볼 것이 없으니 빨리 흐른다
+let shot = null; // { ids, until, zoom } 지금 보여 주는 장면
+let eventSeen = null;
+
+const centerOf = (id) => scene.center(village.residents[id], progress);
+const everyoneAsleep = () => village.residents.every((r) => !r.alive || r.task.kind === 'sleep');
+const isFeasting = () => village.feast?.day === village.day && village.residents.some((r) => r.alive && r.task.kind === 'feast');
+
+/** 새 소식마다 그 사람 곁에 연출을 띄운다 */
+function celebrate(e) {
+  if (e.who === null || !village.residents[e.who]) return;
+  const a = centerOf(e.who);
+  const b = e.other === null ? null : centerOf(e.other);
+  if (e.kind === 'dream') effects.confetti(a.x, a.y - 8);
+  else if (e.kind === 'friend') for (const at of [a, b]) at && effects.hearts(at.x, at.y - 12);
+  else if (e.kind === 'debt' && b) {
+    // 빌릴 때는 빌려준 사람에게서, 갚을 때는 빌린 사람에게서 돈이 건너간다
+    const lending = village.debts.some((d) => d.to === e.who && d.from === e.other && !d.late);
+    const paid = !village.debts.some((d) => d.to === e.who && d.from === e.other);
+    const returned = paid && e.text.includes('갚았');
+    if (lending) effects.pass(b, a, '#eeb33b');
+    else if (returned) effects.pass(a, b, '#eeb33b');
+  }
+}
+
+/** 한 시간이 새로 시작될 때: 연출을 띄우고, 다가가 볼 장면을 고른다 */
+function direct(now) {
+  const events = village.events.slice(village.events.indexOf(eventSeen) + 1);
+  eventSeen = village.events.at(-1) ?? null;
+  if (calm.matches) return;
+  events.forEach(celebrate);
+  if (!auto || following || speed !== '1' || (shot && now < shot.until)) return;
+  const acting = (kind) => village.residents.find((r) => r.alive && r.task.kind === kind);
+  const talk = acting('quarrel') ?? acting('makeup');
+  const news = events.find((e) => ['dream', 'debt', 'friend', 'job'].includes(e.kind) && e.who !== null);
+  if (talk) shot = { ids: [talk.id, talk.task.with], until: now + SCENE_SECONDS * 1000 };
+  else if (isFeasting()) shot = { ids: [], until: now + SCENE_SECONDS * 1000 };
+  // 멀리 떨어진 두 사람을 한 화면에 담으면 아무도 보이지 않으니, 그때는 소식의 주인공만 본다
+  else if (news) {
+    const near = news.other !== null && Math.hypot(centerOf(news.who).x - centerOf(news.other).x, centerOf(news.who).y - centerOf(news.other).y) < 60;
+    shot = { ids: near ? [news.who, news.other] : [news.who], until: now + SCENE_SECONDS * 1000 };
+  }
+}
+
+/** 카메라가 볼 곳. 없으면 마을 전체 */
+function aim(now) {
+  if (following && !village.residents[selected]?.alive) following = false;
+  if (following) return { ...pointOf([selected]), zoom: SCENE_ZOOM };
+  // 멈춘 동안에는 보던 장면을 붙들어 두고, 끝난 장면은 바로 잊는다. 나중에 멈췄을 때 되돌아가지 않게
+  if (shot && speed !== '0' && (speed !== '1' || now >= shot.until)) shot = null;
+  if (!auto || !shot) return null;
+  if (!shot.ids.length) return { x: (PLAZA.x + PLAZA.w / 2) * TILE, y: (PLAZA.y + 2.4) * TILE, zoom: 1.75 };
+  return { ...pointOf(shot.ids), zoom: SCENE_ZOOM };
+}
+function pointOf(ids) {
+  const all = ids.map(centerOf);
+  return { x: all.reduce((sum, c) => sum + c.x, 0) / all.length, y: all.reduce((sum, c) => sum + c.y, 0) / all.length - 8 };
+}
+
+/** 이어지는 연출: 다툼의 먼지, 화해의 하트, 잔치의 불꽃 */
+let sparkDue = 0;
+function animate(seconds) {
+  effects.update(seconds);
+  critters.update(seconds, darkness(village.hour + progress) > 0.6);
+  sparkDue -= seconds;
+  if (sparkDue > 0 || speed === 'max') return;
+  sparkDue = 0.12;
+  for (const r of village.residents) {
+    if (!r.alive || !TALKS.has(r.task.kind) || r.id > r.task.with) continue;
+    const at = pointOf([r.id, r.task.with]);
+    if (r.task.kind === 'quarrel') effects.dust(at.x, at.y + 12);
+    if (r.task.kind === 'makeup' && Math.random() < 0.4) effects.hearts(at.x, at.y, 1);
+  }
+  const party = village.feast?.day === village.day && village.feast.ate.length > 0;
+  if (party && Math.random() < 0.3) effects.firework((PLAZA.x + Math.random() * PLAZA.w) * TILE, PLAZA.y * TILE);
+}
+
 // ---------- 시간과 그림 ----------
 
-function advance(seconds) {
+function advance(seconds, now) {
   if (speed === '0') return 0;
   if (speed === 'max') {
     const until = performance.now() + MAX_BUDGET_MS;
     let hours = 0;
     do {
       step(village);
+      checkGuesses();
       hours++;
     } while (hours < MAX_HOURS_PER_FRAME && performance.now() < until);
     progress = 0;
     scene.settle();
+    eventSeen = village.events.at(-1) ?? null;
     return hours;
   }
-  progress += (seconds * Number(speed)) / SECONDS_PER_HOUR;
+  const pace = speed !== '1' ? 1 : everyoneAsleep() ? SLEEP_PACE : auto && shot && now < shot.until && !calm.matches ? SCENE_PACE : 1;
+  progress += (seconds * Number(speed) * pace) / SECONDS_PER_HOUR;
   let hours = 0;
   while (progress >= 1) {
     step(village);
     scene.plan();
+    checkGuesses();
     progress -= 1;
+    direct(now);
     hours++;
   }
   return hours;
@@ -215,12 +346,15 @@ function paint() {
   const width = Math.round(canvas.clientWidth * dpr);
   const height = Math.round((width * WORLD.h) / WORLD.w);
   if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
-  const low = scene.draw(progress, clock, selected, speed !== 'max', speed === '0' || speed === '1');
+  const low = scene.draw(progress, clock, selected, speed !== 'max', speed === '0' || speed === '1', { critters, effects });
+  const view = camera.view();
   ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(low, 0, 0, width, height);
+  ctx.drawImage(low, view.x, view.y, view.w, view.h, 0, 0, width, height);
 
   // 이름표는 또렷하게 보이도록 큰 화면 해상도로 쓴다
-  const scale = width / WORLD.w;
+  const scale = width / view.w;
+  const sx = (x) => (x - view.x) * scale;
+  const sy = (y) => (y - view.y) * scale;
   const size = Math.round((canvas.clientWidth < 500 ? 11 : 13) * dpr);
   ctx.font = `600 ${size}px ${getComputedStyle(document.body).fontFamily}`;
   ctx.textAlign = 'center';
@@ -231,9 +365,10 @@ function paint() {
     const chosen = r.id === selected;
     // 지도가 아주 작을 때는 이름표가 이웃을 가리므로 고른 사람만 보여 준다
     if (!r.alive || (!chosen && (speed === 'max' || c.inside || crowded || canvas.clientWidth < 260))) continue;
-    const y = (c.inside ? c.y + 27 : c.y + 17) * scale;
+    const y = sy(c.inside ? c.y + 27 : c.y + 17);
     const w = ctx.measureText(r.name).width + size * 0.7;
-    const x = Math.min(width - w / 2, Math.max(w / 2, c.x * scale));
+    const x = Math.min(width - w / 2, Math.max(w / 2, sx(c.x)));
+    if (sx(c.x) < -w || sx(c.x) > width + w) continue; // 화면 밖
     ctx.fillStyle = chosen ? '#eeb33b' : 'rgba(35,30,24,0.62)';
     ctx.beginPath();
     const box = [x - w / 2, y - size * 0.65, w, size * 1.3];
@@ -243,11 +378,12 @@ function paint() {
     ctx.fillStyle = chosen ? '#2b2620' : '#fffdf6';
     ctx.fillText(r.name, x, y + size * 0.05);
   }
-  paintSpeech(scale, dpr);
+  paintSpeech(sx, sy, dpr);
+  paintHints(sx, sy, size, dpr);
 }
 
 /** 이야기하는 사람의 말을 말풍선으로. 1배속이나 멈췄을 때만 읽을 수 있다 */
-function paintSpeech(scale, dpr) {
+function paintSpeech(sx, sy, dpr) {
   if (speed !== '0' && speed !== '1') return;
   const size = Math.round((canvas.clientWidth < 500 ? 11 : 13) * dpr);
   ctx.font = `600 ${size}px ${getComputedStyle(document.body).fontFamily}`;
@@ -258,8 +394,9 @@ function paintSpeech(scale, dpr) {
     const c = scene.center(r, progress);
     const w = ctx.measureText(r.task.say).width + size;
     const h = size * 1.7;
-    const x = Math.min(canvas.width - w / 2 - 2, Math.max(w / 2 + 2, c.x * scale));
-    let y = (c.y - 15) * scale - h / 2;
+    const x = Math.min(canvas.width - w / 2 - 2, Math.max(w / 2 + 2, sx(c.x)));
+    if (sx(c.x) < 0 || sx(c.x) > canvas.width) continue;
+    let y = sy(c.y - 15) - h / 2;
     const hidden = () => boxes.some((b) => Math.abs(b.x - x) < (b.w + w) / 2 && Math.abs(b.y - y) < h);
     for (let i = 0; i < 2 && hidden(); i++) y -= h * 1.05;
     if (hidden()) continue; // 말이 너무 몰리면 몇 마디만 보여 준다
@@ -278,6 +415,20 @@ function paintSpeech(scale, dpr) {
   }
 }
 
+let answer = null; // 누른 동물의 대답 { x, y, say, until }
+function paintHints(sx, sy, size, dpr) {
+  const label = (text, x, y) => {
+    const w = ctx.measureText(text).width + size;
+    ctx.fillStyle = 'rgba(255,253,246,0.94)';
+    ctx.fillRect(x - w / 2, y - size * 0.85, w, size * 1.7);
+    ctx.fillStyle = '#2b2620';
+    ctx.fillText(text, x, y + size * 0.05);
+  };
+  ctx.font = `600 ${size}px ${getComputedStyle(document.body).fontFamily}`;
+  if (answer) label(answer.say, sx(answer.x), sy(answer.y) - 20 * dpr);
+  if (speed === '1' && everyoneAsleep()) label('모두 잠든 밤은 빨리 흘러갑니다', canvas.width / 2, canvas.height - size * 1.4);
+}
+
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 let dirty = true; // 멈춰 있을 때는 바뀐 것이 있을 때만 다시 그린다
 let paintCost = 0;
@@ -288,7 +439,21 @@ function frame(now) {
   const seconds = last === null ? 0 : Math.min(0.1, (now - last) / 1000);
   last = now;
   if (speed !== '0' && !calm.matches) clock += seconds;
-  const hours = advance(seconds);
+  const hours = advance(seconds, now);
+  if (calm.matches) effects.clear();
+  else if (speed !== '0') animate(seconds);
+  else if (effects.count) {
+    effects.update(seconds); // 멈춘 채로 동물을 눌러도 하트는 사라진다
+    dirty = true;
+  }
+  if (answer && now >= answer.until) {
+    answer = null;
+    dirty = true;
+  }
+  // 움직임을 줄여 달라고 한 사람에게는 미끄러지지 않고 바로 옮겨 보여 준다
+  const target = aim(now);
+  if (calm.matches) camera.jump(target);
+  else if (camera.update(target, seconds)) dirty = true;
   // 글자는 1초에 열 번까지만 바꾼다
   if (hours) textDue = true;
   if (textDue && now - lastPanel > 100) {
@@ -312,6 +477,7 @@ addEventListener('resize', () => (dirty = true));
 // ---------- 누르기 ----------
 
 function select(id) {
+  if (id === null || !village.residents[id]?.alive) following = false;
   selected = id;
   dirty = true;
   const r = village.residents[id];
@@ -321,14 +487,24 @@ function select(id) {
 
 canvas.addEventListener('click', (event) => {
   const box = canvas.getBoundingClientRect();
-  const perPixel = WORLD.w / box.width;
-  const hit = scene.pick((event.clientX - box.left) * perPixel, (event.clientY - box.top) * perPixel, progress, 26 * perPixel);
+  const view = camera.view();
+  const perPixel = view.w / box.width;
+  const [x, y] = [view.x + (event.clientX - box.left) * perPixel, view.y + (event.clientY - box.top) * perPixel];
+  const hit = scene.pick(x, y, progress, 26 * perPixel);
+  const animal = hit ? null : critters.pick(x, y, clock, 20 * perPixel, darkness(village.hour + progress) > 0.6);
+  if (animal) {
+    answer = { ...animal, until: performance.now() + 1500 };
+    effects.hearts(animal.x, animal.y - 10, 3);
+    dirty = true;
+    return;
+  }
   select(hit ? hit.id : null);
 });
 
 function setSpeed(value) {
   if (Number(speed) !== 1 && speed !== '0') toastSeen = village.events.at(-1) ?? null; // 빨리 감은 동안의 소식은 다시 띄우지 않는다
   speed = value;
+  if (speed === '10' || speed === 'max') following = false;
   dirty = true;
   showText();
   for (const b of document.querySelectorAll('[data-speed]')) b.setAttribute('aria-pressed', String(b.dataset.speed === value));
@@ -339,6 +515,14 @@ function begin(seed) {
   village = createVillage(seed);
   scene = createScene(village);
   selected = null;
+  following = false;
+  shot = null;
+  answer = null;
+  eventSeen = village.events.at(-1) ?? null;
+  effects.clear();
+  guesses.reset();
+  results.length = 0;
+  camera.jump();
   progress = 0;
   dirty = true;
   $('seed').value = String(seed);
@@ -353,6 +537,13 @@ function begin(seed) {
   url.searchParams.set('seed', String(seed));
   history.replaceState(null, '', url);
 }
+
+$('auto').addEventListener('click', () => {
+  auto = !auto;
+  if (!auto) shot = null;
+  dirty = true;
+  $('auto').setAttribute('aria-pressed', String(auto));
+});
 
 const readSeed = (text) => (/^\s*-?\d{1,15}\s*$/.test(text ?? '') ? Number(text) : null);
 
@@ -375,9 +566,13 @@ window.tinyVillage = {
   get state() {
     return structuredClone(village);
   },
+  get view() {
+    return { zoom: WORLD.w / camera.view().w };
+  },
   whereIs(id) {
     const c = scene.center(village.residents[id], progress);
     const box = canvas.getBoundingClientRect();
-    return { x: box.left + (c.x / WORLD.w) * box.width, y: box.top + (c.y / WORLD.h) * box.height };
+    const view = camera.view();
+    return { x: box.left + ((c.x - view.x) / view.w) * box.width, y: box.top + ((c.y - view.y) / view.h) * box.height };
   },
 };

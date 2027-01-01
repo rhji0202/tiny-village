@@ -25,14 +25,19 @@
       <button type="button" data-speed="1">1배속</button>
       <button type="button" data-speed="10">10배속</button>
       <button type="button" data-speed="max">최대</button>
+      <button type="button" id="auto" aria-pressed="true" aria-label="사건이 나면 자동으로 확대해서 보기">자동 확대</button>
     </div>
   </section>
 
   <div class="side">
-    <section id="resident" class="card" aria-label="고른 주민"></section>
+    <section id="resident" class="card" aria-label="고른 주민">
+      <div id="person"></div>
+      <button type="button" id="follow" aria-pressed="false" hidden>따라가기</button>
+    </section>
     <section class="card" aria-labelledby="questions-title">
       <h2 id="questions-title">지금 궁금한 일</h2>
       <div id="questions"></div>
+      <p id="score"></p>
     </section>
     <section class="card" aria-labelledby="people-title">
       <h2 id="people-title">주민</h2>

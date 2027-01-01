@@ -216,7 +216,7 @@ export function createScene(village) {
   }
 
   /** t: 이번 1시간이 얼마나 지났는지 (0~1), clock: 움직임용 초 */
-  function draw(t, clock, selectedId, showNight = true, speech = false) {
+  function draw(t, clock, selectedId, showNight = true, speech = false, extra = null) {
     const { residents, market, config } = village;
     const people = residents.filter((r) => r.alive);
     g.imageSmoothingEnabled = false;
@@ -286,10 +286,12 @@ export function createScene(village) {
       add(PLAZA.y * TILE + 70, () => lanterns(clock));
     }
     for (const r of people) add(locate(r, t).y * TILE, () => person(r, t, clock, r.id === selectedId));
+    const gloom = showNight ? darkness(village.hour + t) : 0;
+    extra?.critters.place(add, g, clock, gloom > 0.6);
     things.sort((a, b) => a.y - b.y).forEach((thing) => thing.paint());
 
     // 최대 속도에서는 낮밤이 번쩍이지 않게 늘 낮으로 그린다
-    const night = showNight ? darkness(village.hour + t) : 0;
+    const night = gloom;
     if (night > 0) {
       g.fillStyle = `rgba(24,28,78,${0.56 * night})`;
       g.fillRect(0, 0, WORLD.w, WORLD.h);
@@ -301,6 +303,8 @@ export function createScene(village) {
       g.globalCompositeOperation = 'source-over';
     }
     for (const r of people) if (!speech || !r.task.say) emote(r, t, clock); // 말풍선에 글이 나오면 그림은 뺀다
+    extra?.critters.fly(g, clock, gloom);
+    extra?.effects.draw(g);
     return low;
   }
 

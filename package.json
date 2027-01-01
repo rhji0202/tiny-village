@@ -9,7 +9,7 @@
   },
   "scripts": {
     "start": "node scripts/serve.mjs",
-    "test": "node --test test/sim.test.js",
+    "test": "node --test test/sim.test.js test/guesses.test.js",
     "test:ui": "node --test test/ui.test.js",
     "test:mutants": "node scripts/mutants.mjs",
     "report": "node scripts/report.mjs",

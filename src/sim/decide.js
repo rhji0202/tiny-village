@@ -1,6 +1,7 @@
 // 주민의 결정. 상태를 읽어서 "다음 1시간에 할 일"과 그 이유를 돌려준다.
 // 상태를 바꾸지 않으며, 이유(why)가 없는 결정은 만들 수 없다.
 import { GOODS, JOBS, josa } from './words.js';
+import { HOURS_PER_DAY } from './config.js';
 import { buyPrice, canBuy, sellPrice } from './market.js';
 
 const PLACE = { home: '집에', market: '시장에', field: '밭에', forest: '숲에', kitchen: '부엌에' };
@@ -68,73 +69,80 @@ export function inputPlan(v, r) {
   return { ok: true };
 }
 
-function sleepOrGoHome(r, why) {
-  return at(r, 'home', why, task('sleep', why, '자는 중'));
-}
+const sleepOrGoHome = (r, why) => at(r, 'home', why, task('sleep', why, '자는 중'));
+const shop = (r, why) => at(r, 'market', why, task('trade', why, '장을 보는 중'));
+const sell = (r, why) => at(r, 'market', why, task('trade', why, '시장에서 흥정하는 중'));
 
-function goToMarket(v, r, why) {
-  return at(r, 'market', why, task('trade', why, '장을 보는 중'));
-}
+export const hoursToWork = (v, r) => r.workHours + (isPoor(v, r) ? v.config.poorExtraHours : 0);
+/** 쉬기로 한 날이라도 돈이 목표 아래로 내려가면 다시 일한다 */
+export const isResting = (r) => r.dayOff && r.money >= r.comfort;
 
-const hoursToWork = (v, r) => r.workHours + (isPoor(v, r) ? v.config.poorExtraHours : 0);
+const sleepWhy = (r, hour) => (hour >= r.bedtime || hour < 4 ? '밤이 깊어서' : isNight(r, hour) ? '아직 이른 새벽이라' : '아직 피곤이 덜 풀려서');
 
 export function decide(v, r) {
   const c = v.config;
   const { hour } = v;
   const night = isNight(r, hour);
-  const canShop = r.money >= buyPrice(v, 'food') && v.market.stock.food > 0;
+  const foodPrice = buyPrice(v, 'food');
+  const inStock = v.market.stock.food > 0;
+  const canShop = r.money >= foodPrice && inStock;
   const food = r.goods.food;
 
   // 자던 사람은 충분히 쉬거나 몹시 배고플 때까지 잔다
   if (r.task.kind === 'sleep') {
-    const starvingAwake = r.hunger >= c.hungerCritical && (food > 0 || canShop) && r.fatigue < 60;
-    const rested = !night && r.fatigue <= 20;
-    if (!rested && !starvingAwake) return task('sleep', night ? '밤이 깊어서' : '아직 피곤이 덜 풀려서', '자는 중');
+    const hungryWake = r.hunger >= c.hungerCritical && (food > 0 || canShop) && r.fatigue < c.fatigueHungryWake;
+    const rested = !night && r.fatigue <= c.fatigueRested;
+    if (!rested && !hungryWake) return task('sleep', sleepWhy(r, hour), '자는 중');
   }
 
   // 몹시 배고프면 무엇보다 먼저 먹을 길을 찾는다
   if (r.hunger >= c.hungerCritical) {
     if (food > 0) return at(r, 'home', '배가 너무 고파서', task('eat', '배가 너무 고파서', '밥을 먹는 중'));
-    if (canShop) return goToMarket(v, r, '배가 몹시 고픈데 집에 음식이 없어서');
+    if (canShop) return shop(r, '배가 몹시 고픈데 집에 음식이 없어서');
   }
+
   // 밤늦게는 웬만큼 배고프지 않으면 상을 차리지 않고 잔다
-  const late = hour >= 22 && r.ateToday > 0 && (r.hunger < c.hungerLate || (hour === 23 && r.sleptToday === 0));
+  const late = hour >= c.lateHour && r.ateToday > 0 && (r.hunger < c.hungerLate || (hour === HOURS_PER_DAY - 1 && r.sleptToday === 0));
   if (r.place === 'home' && r.hunger >= c.hungerEat && food > 0 && !late) {
     const meal = hour < 4 ? '자다 깨니 배가 고파서' : hour < 11 ? '아침이라 배가 고파서' : hour < 16 ? '한낮이 되니 배가 고파서' : '하루를 보내고 배가 고파서';
     return task('eat', meal, '밥을 먹는 중');
   }
   if (r.fatigue >= c.fatigueExhausted) return sleepOrGoHome(r, '너무 지쳐서');
-  if (night && r.fatigue >= 25) {
-    return sleepOrGoHome(r, hour >= r.bedtime || hour < 4 ? '밤이 깊어 졸려서' : '아직 해가 덜 떠서');
-  }
+  if (night && r.fatigue >= c.fatigueToSleep) return sleepOrGoHome(r, sleepWhy(r, hour));
 
   const selling = wantsToSell(v, r);
   const sellWhy = () => {
     const [good, n] = selling[0];
-    const high = sellPrice(v, good) > c.goods[good].base * 1.25;
+    const high = sellPrice(v, good) > c.goods[good].base * c.goodPrice;
     return `${GOODS[good]} ${n}개를 ${high ? '값이 좋을 때 팔려고' : '팔려고'}`;
   };
 
-  if (food === 0 && r.hunger >= 50 && canShop) return goToMarket(v, r, '배가 고픈데 집에 음식이 없어서');
+  if (food === 0 && r.hunger >= c.hungerShop) {
+    if (canShop) return shop(r, '배가 고픈데 집에 음식이 없어서');
+    // 가진 것을 팔면 한 끼를 살 수 있을 때
+    const worth = selling.reduce((sum, [good, n]) => sum + n * sellPrice(v, good), r.money);
+    if (inStock && selling.length && worth * 0.9 >= foodPrice) return sell(r, '음식 살 돈을 마련하려고');
+  }
 
   // 시장에 온 김에 볼일을 마친다
+  const keep = mealsToKeep(v, r);
+  const buyWhy = food === 0 ? '집에 음식이 다 떨어져서' : food < c.fewMeals ? `집에 음식이 ${food}개뿐이라서` : '음식을 넉넉히 사 두려고';
   if (r.place === 'market' && r.task.kind !== 'trade') {
-    if (selling.length) return goToMarket(v, r, sellWhy());
-    if (food < mealsToKeep(v, r) && canBuy(v, r, 'food')) return goToMarket(v, r, '집에 음식이 얼마 없어서');
+    if (selling.length) return sell(r, sellWhy());
+    if (food < keep && canBuy(v, r, 'food')) return shop(r, buyWhy);
   }
 
   // 일
-  const workTime = hour >= r.wake + 1 && hour < r.bedtime - 3;
+  const workTime = hour >= r.wake + c.workAfterWake && hour < r.bedtime - c.workBeforeBed;
   let idleWhy = null;
   if (workTime && r.workedToday < hoursToWork(v, r)) {
     const made = JOBS[r.job].makes;
-    if (r.dayOff) idleWhy = '돈이 넉넉해서';
-    else if (r.goods[made] >= c.storeLimit) idleWhy = `${GOODS[made]}값이 떨어져 창고에 쌓아 둔 채로`;
+    if (isResting(r)) idleWhy = '돈이 넉넉해서';
+    else if (r.goods[made] >= c.storeLimit) idleWhy = `창고에 ${GOODS[made]} ${r.goods[made]}개가 쌓여서`;
     else if (r.job === 'cook' && !hasInputs(v, r)) {
       const plan = inputPlan(v, r);
-      const short = shortInput(v, r);
       if (!plan.ok) idleWhy = plan.why;
-      else return goToMarket(v, r, `요리할 ${josa(GOODS[short], '이/가')} 떨어져서`);
+      else return shop(r, `요리할 ${josa(GOODS[shortInput(v, r)], '이/가')} 떨어져서`);
     } else {
       const why = workReason(v, r, made);
       return at(r, JOBS[r.job].place, why, task('work', why, JOBS[r.job].doing));
@@ -142,38 +150,37 @@ export function decide(v, r) {
   }
 
   // 일을 마치면 팔고 산다
-  const shopping = hour >= r.wake && hour < r.bedtime - 1;
-  if (shopping && r.place !== 'market') {
-    if (food < Math.min(mealsToKeep(v, r), 3) && canShop) {
-      return goToMarket(v, r, food === 0 ? '집에 음식이 다 떨어져서' : `집에 음식이 ${food}개뿐이라서`);
-    }
-    if (selling.length && (selling[0][1] >= 3 || r.money < c.holdMoney)) return goToMarket(v, r, sellWhy());
+  if (hour >= r.wake && hour < r.bedtime - c.shopBeforeBed && r.place !== 'market') {
+    if (food < Math.min(keep, c.fewMeals) && canShop) return shop(r, buyWhy);
+    if (selling.length && (selling[0][1] >= c.sellTrip || r.money < c.holdMoney)) return sell(r, sellWhy());
   }
 
-  // 남는 시간
-  if (r.outing && hour >= 15 && hour < r.bedtime - 1 && r.hunger < 65) {
-    const friend = v.residents.find((o) => o.alive && o.id !== r.id && o.place === 'market' && o.task.kind !== 'walk');
-    const why = r.place === 'market' && friend ? `${josa(friend.name, '을/를')} 만나서` : '사람들 얼굴이 보고 싶어서';
-    return at(r, 'market', why, friend ? task('chat', why, '장터에서 이야기하는 중') : task('chat', why, '장터를 거니는 중'));
+  // 남는 시간. 장터에 나온 사람끼리 만나면 village.js가 짝을 지어 준다
+  const starved = r.hunger >= c.hungerShop && food === 0;
+  if (r.outing && !starved && hour >= c.outingHour && hour < r.bedtime - c.shopBeforeBed && r.hunger < c.hungerNoOuting) {
+    const why = '사람들 얼굴이 보고 싶어서';
+    return at(r, 'market', why, task('stroll', why, '장터를 거니는 중'));
   }
-  const why = idleWhy ?? restReason(v, r);
+  const why = starved ? hungryWhy(v, r) : (idleWhy ?? restReason(v, r));
   return at(r, 'home', why, task('rest', why, '집에서 쉬는 중'));
 }
 
 function workReason(v, r, made) {
   const c = v.config;
-  if (r.money < buyPrice(v, 'food') * 3) return '남은 돈이 얼마 없어서';
-  if (sellPrice(v, made) > c.goods[made].base * 1.3) return `${GOODS[made]}값이 올라 벌이가 좋아서`;
-  if (v.market.stock[made] < 5) return `시장에 ${josa(GOODS[made], '이/가')} 거의 없어서`;
-  if (r.money >= r.comfort) return `모두에게 ${josa(GOODS[made], '이/가')} 필요해서`;
-  return `${r.comfort}냥을 모으고 싶어서`;
+  const ratio = sellPrice(v, made) / c.goods[made].base;
+  if (r.money < buyPrice(v, 'food') * c.fewMeals) return '남은 돈이 얼마 없어서';
+  if (ratio > c.goodPrice) return `${GOODS[made]}값이 올라 벌이가 좋아서`;
+  if (v.market.stock[made] < c.shelfEmpty) return `시장에 ${josa(GOODS[made], '이/가')} 거의 없어서`;
+  if (r.money < r.comfort) return `${r.comfort}냥을 모으고 싶어서`;
+  return ratio > 1 ? `시장에 ${josa(GOODS[made], '이/가')} 넉넉하지 않아서` : '조금 더 모아 두고 싶어서';
 }
 
+const hungryWhy = (v, r) =>
+  v.market.stock.food === 0 ? '배가 고프지만 시장에 음식이 없어서' : r.money < buyPrice(v, 'food') ? '배가 고프지만 음식 살 돈이 없어서' : '배가 고프지만 너무 늦은 시간이라';
+
 function restReason(v, r) {
-  if (r.hunger >= 60 && r.goods.food === 0) {
-    return v.market.stock.food === 0 ? '배가 고프지만 시장에 음식이 없어서' : '배가 고프지만 음식 살 돈이 없어서';
-  }
-  if (r.workedToday > 0) return '오늘 할 일을 마쳐서';
+  if (r.workedToday >= hoursToWork(v, r)) return '오늘 할 일을 마쳐서';
+  if (v.hour >= r.bedtime - v.config.workBeforeBed) return r.workedToday > 0 ? '일할 시간이 지나서' : '하루가 저물어서';
   return v.hour < 12 ? '아침을 느긋하게 시작하고 싶어서' : '딱히 급한 일이 없어서';
 }
 
@@ -182,7 +189,7 @@ export function expectedIncome(v, r, job) {
   const c = v.config;
   const p = v.market.usual;
   const { makes } = JOBS[job];
-  if (v.market.stock[makes] >= c.goods[makes].cap * 0.95) return 0; // 만들어도 팔 데가 없다
+  if (v.market.stock[makes] >= c.goods[makes].cap * c.shelfFull) return 0; // 만들어도 팔 데가 없다
   if (job === 'cook') {
     // 밑천(돈이나 이미 가진 재료)이 없으면 요리로는 벌 수 없다
     const batch = c.recipe.grain * p.grain + c.recipe.wood * p.wood;
@@ -197,7 +204,7 @@ export function expectedIncome(v, r, job) {
   }[job];
   // 사람이 몰린 일은 곧 값이 떨어진다고 내다본다. 모두가 같은 일로 몰려가는 것을 막는다
   const others = v.residents.filter((o) => o.alive && o.id !== r.id && o.job === job).length;
-  const crowd = 1 + c.crowdAversion * (others + 1 - 3);
+  const crowd = 1 + c.crowdAversion * (others + 1 - c.crowdNormal);
   return (Math.max(0, worth) * rate * r.talent[job]) / 100000 / crowd;
 }
 

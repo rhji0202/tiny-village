@@ -18,8 +18,8 @@ const mutants = [
   {
     name: '시드를 무시한다: 늘 같은 난수로 시작한다',
     file: 'src/sim/village.js',
-    from: 'rng: seed | 0,',
-    to: 'rng: 1,',
+    from: 'rng: ((seed | 0)',
+    to: 'rng: 1 + 0 * ((seed | 0)',
     caught: '시드가 다르면 마을 역사도 다르다',
   },
   {
@@ -35,6 +35,13 @@ const mutants = [
     from: 'if (r.starving > c.starveHours) die(v, r);',
     to: '',
     caught: '곡식 생산량을 0으로 바꾸면',
+  },
+  {
+    name: '이유가 거짓이다: 빠듯한 주민도 돈이 넉넉하다고 말한다',
+    file: 'src/sim/decide.js',
+    from: 'r.dayOff && r.money >= r.comfort;',
+    to: 'r.dayOff;',
+    caught: '주민이 말하는 이유는 사실이다',
   },
 ];
 

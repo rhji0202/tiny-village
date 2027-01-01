@@ -13,15 +13,30 @@ export const DEFAULT_CONFIG = {
   // 욕구 (0~100)
   hungerAwake: 4, // 깨어 있을 때 시간당
   hungerAsleep: 2,
+  startHunger: [30, 50],
+  startFatigue: [0, 15],
   mealRelief: 42, // 한 끼가 덜어 주는 배고픔
   hungerEat: 40, // 집에 있을 때 밥을 차리는 기준
-  hungerLate: 70, // 밤 10시가 넘으면 이만큼은 고파야 차린다
+  hungerShop: 50, // 집에 음식이 없을 때 시장으로 나서는 기준
+  hungerNoOuting: 65, // 이만큼 고프면 놀러 나가지 않는다
+  hungerLate: 70, // 밤늦게는 이만큼은 고파야 차린다
+  lateHour: 22,
   hungerCritical: 78, // 하던 일을 멈추는 기준
   starveHours: 72, // 배고픔 100인 채 버티는 시간 (3일)
   fatigueAwake: 5,
   fatigueWork: 1, // 일하면 추가로 쌓인다
   fatigueSleep: -12,
   fatigueExhausted: 97,
+  fatigueToSleep: 25, // 밤에 이만큼은 피곤해야 눕는다
+  fatigueRested: 20, // 아침에 이만큼 풀리면 일어난다
+  fatigueHungryWake: 60, // 배가 몹시 고프면 이만큼만 풀려도 깬다
+  sleepHours: 9,
+
+  // 하루 일과: 일어난 뒤, 잠들기 전의 시간
+  workAfterWake: 1,
+  workBeforeBed: 3,
+  shopBeforeBed: 1,
+  outingHour: 15,
 
   // 생산: 재능 100인 사람이 1시간 일한 결과 (1000 = 1개)
   grainPerHour: 1000,
@@ -50,11 +65,14 @@ export const DEFAULT_CONFIG = {
 
   holdBelow: 0.62, // 기준가의 이 배수보다 싸면 팔지 않고 버틴다
   holdMoney: 130, // 다만 이 돈보다 적게 가졌으면 그냥 판다
+  sellTrip: 3, // 팔 물건이 이만큼은 모여야 일부러 시장에 간다
+  fewMeals: 3, // 집에 음식이 이보다 적으면 사러 나선다
   storeLimit: 24, // 팔 물건이 이만큼 쌓이면 일을 쉰다
   richStillWorksAbove: 1.05, // 물건값이 기준가의 이 배수를 넘으면 쉬던 사람도 일한다. 부유할수록 더 올라야 움직인다
   richStillWorksMax: 1.2,
   poorPantry: 2, // 살림이 빠듯하면 집에 두는 끼니도 줄인다
   poorExtraHours: 3, // 살림이 빠듯하면 더 오래 일한다
+  cookSupplyDays: 2, // 재료는 며칠 치를 사 두는가
   cookCapitalBatches: 1, // 이만큼의 재료를 살 돈이 없으면 요리사를 할 수 없다고 본다
 
   // 전직
@@ -64,9 +82,17 @@ export const DEFAULT_CONFIG = {
   reconsiderGain: 1.25, // 벌이가 이만큼 나아야 고민을 시작한다
   reconsiderGainUrgent: 1.05, // 당장 먹고살기 어려우면 조금만 나아도 옮긴다
   bigGain: 1.8, // 벌이가 이만큼 차이 나면 누구나 눈여겨본다
-  crowdAversion: 0.18, // 같은 일을 하는 사람이 3명보다 한 명 많을 때마다 벌이를 이만큼 낮춰 본다
+  settleDaysUrgent: 3,
+  shelfFull: 0.95, // 시장 선반이 이만큼 차면 만들어도 팔 데가 없다고 본다
+  shelfEmpty: 5, // 시장 재고가 이보다 적으면 거의 없다고 느낀다
+  crowdNormal: 3,
+  crowdAversion: 0.18, // 같은 일을 하는 사람이 crowdNormal보다 한 명 많을 때마다 벌이를 이만큼 낮춰 본다
   settleDays: 6, // 새 일을 시작하면 이만큼은 해 본다
   mullDays: 2,
   mullDaysPoor: 1,
   priceMemory: 0.3, // 평소 가격에 오늘 가격을 섞는 비율
+
+  // 마을 소식이 되는 기준 (기준가의 배수)
+  news: { high: 1.45, low: 0.62, calm: [0.85, 1.25], restock: 0.33, richerBy: 1.1, restAfterDays: 30 },
+  goodPrice: 1.25, // 이유를 말할 때 '값이 좋다'고 느끼는 기준
 };

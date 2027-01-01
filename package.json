@@ -12,11 +12,12 @@
     "test": "node --test test/sim.test.js test/guesses.test.js",
     "test:family": "node --test test/family.test.js",
     "test:events": "node --test test/events.test.js",
+    "test:history": "node --test test/history.test.js",
     "test:century": "node --test test/century.test.js",
     "test:ui": "node --test test/ui.test.js",
     "test:mutants": "node scripts/mutants.mjs",
     "report": "node scripts/report.mjs",
-    "verify": "npm test && npm run test:family && npm run test:events && npm run test:century && npm run test:mutants && npm run test:ui && npm run report"
+    "verify": "npm test && npm run test:family && npm run test:events && npm run test:history && npm run test:century && npm run test:mutants && npm run test:ui && npm run report"
   },
   "devDependencies": {
     "playwright": "1.63.0"

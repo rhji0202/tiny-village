@@ -122,10 +122,55 @@ button[aria-pressed="true"] { background: var(--gold); color: var(--ink); }
 
 #barn { margin-top: 10px; font-size: 15px; color: var(--soft); }
 
+#history-note { margin-bottom: 10px; font-size: 15px; color: var(--soft); }
+
 #seed-form p { font-size: 15px; color: var(--soft); }
 #seed-form .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 #seed { flex: 1 1 100px; height: 44px; padding: 0 12px; border: 1px solid #a99b7c; border-radius: 8px; background: #fff; color: inherit; font: inherit; }
 #seed-form #seed-error { color: var(--red); }
+
+/* 역사책. 휴대폰에서는 화면을 가득 채운다 */
+#book { width: min(100%, 620px); max-width: none; height: 100vh; height: 100dvh; max-height: none; margin: 0 auto; padding: 0 16px 32px; border: 0; background: var(--paper); color: var(--ink); overflow-x: hidden; overscroll-behavior: contain; }
+#book::backdrop { background: rgba(20, 34, 26, 0.75); }
+html:has(#book[open]) { overflow: hidden; }
+#book header { position: sticky; top: 0; z-index: 1; align-items: center; margin: 0 -16px; padding: 10px 16px; font-size: 16px; background: var(--paper); color: var(--ink); border-bottom: 1px solid var(--line); }
+#book h2 { margin: 0; font-size: 21px; }
+#book h3 { margin: 22px 0 6px; font-size: 17px; line-height: 1.35; }
+#book-seed, #book small { font-size: 14px; font-weight: 400; color: var(--soft); }
+#book-summary { margin-top: 14px; }
+#book .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+#book .row button { flex: 1 1 130px; }
+#skipping { display: grid; gap: 8px; margin-top: 14px; }
+#skip-year { font-weight: 700; font-variant-numeric: tabular-nums; }
+#skip-bar { width: 100%; height: 10px; accent-color: #5d9440; }
+#book-chart svg { display: block; width: 100%; max-width: 440px; touch-action: pan-y; }
+#book-chart text { paint-order: stroke; stroke: var(--paper); stroke-width: 3px; font-size: 11px; fill: var(--soft); }
+#book .grid { stroke: var(--line); stroke-width: 1; }
+#book .hair { stroke: var(--soft); stroke-width: 1; }
+#book .folk { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+#book .wash { fill: var(--ink); opacity: 0.08; }
+#book .dot { fill: var(--ink); stroke: var(--paper); stroke-width: 2; }
+#book path.famine { fill: #c4651a; }
+#book circle.plague { fill: #7a58b0; }
+#book .key { display: flex; align-items: center; gap: 4px; font-size: 14px; }
+#book .key svg { width: 14px; height: 14px; }
+#book .key svg + svg, #book .key svg:last-of-type { margin-left: 10px; }
+#book-point { min-height: 1.5em; font-size: 15px; color: var(--soft); }
+#book-point b { color: var(--ink); }
+#legends, #book-lines ol { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+#legends li { display: flex; align-items: center; gap: 10px; }
+#legends img { width: 44px; height: 44px; flex: none; border-radius: 8px; background: #a9cf85; image-rendering: pixelated; }
+#legends small { display: block; }
+#book .lines { margin-top: 24px; }
+#book .lines button[aria-pressed="false"] { background: #efe7d0; color: var(--ink); }
+#book-lines h3 small { display: block; }
+#book-lines .sum { margin-bottom: 10px; font-size: 14px; color: var(--soft); }
+#book-lines li { display: grid; grid-template-columns: 5.2em minmax(0, 1fr); gap: 8px; padding-left: 10px; border-left: 3px solid var(--line); font-size: 15px; }
+#book-lines li.big { border-color: var(--gold); }
+#book-lines li.famine { border-color: #c4651a; }
+#book-lines li.plague { border-color: #7a58b0; }
+#book-lines time { color: var(--soft); font-variant-numeric: tabular-nums; }
+#book-lines img { width: 22px; height: 22px; margin-right: 3px; vertical-align: -5px; image-rendering: pixelated; }
 
 /* 좁은 화면에서는 어려움을 알리는 동안 제목 자리를 내준다 */
 @media (max-width: 500px) {
@@ -141,7 +186,7 @@ button[aria-pressed="true"] { background: var(--gold); color: var(--ink); }
 /* 가로로 눕힌 휴대폰: 지도와 글을 나란히 */
 @media (max-height: 500px) and (orientation: landscape) {
   main { grid-template-columns: 250px minmax(0, 1fr); align-items: start; }
-  .stage { grid-row: 1 / span 6; position: sticky; top: 0; }
+  .stage { grid-row: 1 / span 7; position: sticky; top: 0; }
   header, .speeds { padding-left: 8px; padding-right: 8px; }
   header:has(#trouble:not([hidden])) h1 { display: none; }
   #trouble { font-size: 13px; }

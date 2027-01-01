@@ -10,6 +10,7 @@ Node 22 이상이 필요합니다. 화면은 빌드 없이 그대로 열립니�
 - `npm test`: 완료 기준 테스트
 - `npm run test:family`: 태어나고, 혼인하고, 늙는 규칙 테스트
 - `npm run test:events`: 흉년, 돌림병, 떠돌이 상인 규칙 테스트
+- `npm run test:history`: 역사책이 실제로 일어난 일과 맞는지 테스트
 - `npm run test:century`: 시드 30개를 100년씩 돌려 마을이 이어지는지 확인 (2분쯤)
 - `npm run test:ui`: 휴대폰 크기 화면 테스트 (`npm ci`와 `npx playwright install chromium`이 먼저 필요)
 - `npm run report`: 시드 30개의 1년 요약표
@@ -21,8 +22,10 @@ Node 22 이상이 필요합니다. 화면은 빌드 없이 그대로 열립니�
 
 몇 년에 한 번씩 흉년이나 돌림병이 닥칩니다. 마을은 곳간을 열고, 앓는 이웃에게 음식을 나르며 이겨 냅니다. 한 달에 한 번쯤 떠돌이 상인이 모자란 물건과 선물거리를 싣고 옵니다. 상인은 빈 지갑으로 와서 번 돈을 모두 마을에 쓰고 떠나므로 마을의 돈은 늘거나 줄지 않습니다. 이 규칙은 `src/sim/events.js`에 있습니다.
 
+"역사책 펼치기"를 누르면 마을이 생긴 날부터 지금까지의 큰 사건이 10년씩 묶인 연표로 보입니다. 그 자리에서 10년이나 100년까지 넘겨 볼 수도 있습니다. 연표는 `src/sim/history.js`가 마을의 기록에서 엮고, 마을의 역사에는 영향을 주지 않습니다.
+
 1배속에서는 다툼이나 잔치가 벌어지면 화면이 다가갑니다. 주민을 골라 따라가거나, "지금 궁금한 일"의 결말을 맞혀 볼 수도 있습니다.
 
 마을의 수치는 모두 `src/sim/config.js`에 있습니다.
 
-그림은 전부 `src/ui`의 코드로 그립니다. `people.js`는 캐릭터, `scenery.js`는 건물과 환경, `places.js`는 지도와 길, `camera.js`는 확대와 따라가기, `effects.js`는 사건의 연출, `critters.js`는 동물, `guesses.js`는 결말 맞히기입니다.
+그림은 전부 `src/ui`의 코드로 그립니다. `people.js`는 캐릭터, `scenery.js`는 건물과 환경, `places.js`는 지도와 길, `camera.js`는 확대와 따라가기, `effects.js`는 사건의 연출, `critters.js`는 동물, `book.js`는 역사책, `guesses.js`는 결말 맞히기입니다.

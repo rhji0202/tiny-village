@@ -6,6 +6,7 @@ import { expectedIncome } from './decide.js';
 import { buyPrice } from './market.js';
 import { chance, randInt } from './rng.js';
 import { trouble } from './events.js';
+import { record } from './history.js';
 import { giveNature, greet, log, makeKin, newDream, shift } from './story.js';
 import { JOBS, josa, NAMES } from './words.js';
 
@@ -30,7 +31,9 @@ export function makeResident(v, { sex, born, home, parents = [], spouse = null, 
     name: newName(v),
     sex,
     born,
+    joined: v.day, // 마을에 살기 시작한 날
     died: null,
+    estate: null, // 떠나며 남긴 돈
     cause: null,
     parents,
     spouse,
@@ -235,6 +238,7 @@ export function watchWedding(v) {
   a.spouse = b.id;
   b.spouse = a.id;
   makeKin(v, a, b);
+  record(v, 'wedding', a.id, { other: b.id, outsider: b.joined === v.day });
   v.debts = v.debts.filter((d) => !([a.id, b.id].includes(d.from) && [a.id, b.id].includes(d.to)));
   log(v, 'wedding', `${josa(a.name, '과/와')} ${josa(b.name, '이/가')} 혼례를 올리고 부부가 되었습니다.${moved ? ' 이제 한집에 삽니다.' : ''}`, a.id, b.id);
 }
@@ -296,7 +300,7 @@ export function die(v, r, cause) {
     if (kin) o.grief = { who: `${kin} ${r.name}`, until: v.day + v.config.griefDays };
   }
 
-  Object.assign(r, { alive: false, died: v.day, cause, money: 0, ill: null, expecting: null, mulling: null, diary: [], keepsakes: [] });
+  Object.assign(r, { alive: false, died: v.day, cause, estate: money, money: 0, ill: null, expecting: null, mulling: null, diary: [], keepsakes: [] });
   r.task = { kind: 'dead', why: cause === 'hunger' ? '사흘 넘게 굶주리다 세상을 떠났습니다' : `${cause === 'plague' ? '돌림병을 앓다 ' : ''}${age}살에 세상을 떠났습니다`, doing: '' };
   v.debts = v.debts.filter((d) => d.from !== r.id && d.to !== r.id);
   if (v.feast?.host === r.id) v.feast = null;

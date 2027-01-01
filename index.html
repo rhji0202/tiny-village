@@ -40,6 +40,11 @@
       <div id="questions"></div>
       <p id="score"></p>
     </section>
+    <section class="card" aria-labelledby="history-title">
+      <h2 id="history-title">마을 역사책</h2>
+      <p id="history-note">흉년과 돌림병, 혼례와 이별을 연표로 남깁니다. 100년 뒤까지 넘겨 볼 수도 있습니다.</p>
+      <button type="button" id="open-book">역사책 펼치기</button>
+    </section>
     <section class="card" aria-labelledby="people-title">
       <h2 id="people-title">주민</h2>
       <div id="people"></div>
@@ -66,6 +71,38 @@
     </form>
   </div>
 </main>
+<dialog id="book" aria-labelledby="book-title">
+  <header>
+    <div>
+      <p id="book-seed"></p>
+      <h2 id="book-title"></h2>
+    </div>
+    <button type="button" id="book-close">닫기</button>
+  </header>
+  <p id="book-summary"></p>
+  <div id="skips" class="row">
+    <button type="button" id="skip-decade">다음 10년 넘기기</button>
+    <button type="button" id="skip-century">100년까지 넘기기</button>
+  </div>
+  <div id="skipping" hidden>
+    <p id="skip-year"></p>
+    <progress id="skip-bar" max="1" value="0" aria-labelledby="skip-year"></progress>
+    <button type="button" id="skip-stop">여기서 멈추기</button>
+  </div>
+  <h3>주민 수</h3>
+  <div id="book-chart"></div>
+  <p class="key"><svg viewBox="0 0 12 12" aria-hidden="true"><path class="famine" d="M2 10h8l-4 -8z"/></svg>흉년<svg viewBox="0 0 12 12" aria-hidden="true"><circle class="plague" cx="6" cy="6" r="4"/></svg>돌림병</p>
+  <p id="book-point" aria-live="polite"></p>
+  <div id="legends-part">
+    <h3>이름을 남긴 사람들</h3>
+    <ul id="legends"></ul>
+  </div>
+  <div class="row lines" role="group" aria-label="연표에 보여 줄 일">
+    <button type="button" data-lines="big" aria-pressed="true">큰 사건</button>
+    <button type="button" data-lines="all" aria-pressed="false">모든 일</button>
+  </div>
+  <div id="book-lines"></div>
+</dialog>
 <p id="spoken" class="unseen" aria-live="polite"></p>
 <noscript>이 페이지는 JavaScript가 있어야 움직입니다.</noscript>
 <script type="module" src="src/ui/main.js"></script>

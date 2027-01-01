@@ -17,6 +17,7 @@ jobs:
       - run: npm test
       - run: npm run test:family
       - run: npm run test:events
+      - run: npm run test:history
       - run: npm run test:mutants
       - run: npm run report
   century:

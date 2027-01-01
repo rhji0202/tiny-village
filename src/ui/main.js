@@ -5,7 +5,9 @@ import { createVillage, explain, step } from '../sim/village.js';
 import { GOODS, JOBS, josa } from '../sim/words.js';
 import { ageOf, bondOf, childrenOf, dreamProgress, dreamText, foesOf, friendsOf, isBaby, isChild, kinship, kinWord, NATURES, STAGES, TALKS } from '../sim/bonds.js';
 import { trouble } from '../sim/events.js';
+import { yearOf } from '../sim/history.js';
 import { openQuestions } from '../sim/questions.js';
+import { createBook } from './book.js';
 import { createCamera } from './camera.js';
 import { createCritters } from './critters.js';
 import { createEffects } from './effects.js';
@@ -403,6 +405,56 @@ function animate(seconds) {
 
 // ---------- 시간과 그림 ----------
 
+/** 역사책을 펼친 동안 마을은 멈춰 있다가, 넘기기를 누르면 그날까지 쉬지 않고 흐른다 */
+const SKIP_BUDGET_MS = 40;
+let skip = null; // { from, to } 지금 넘기는 날들
+const book = createBook({
+  faces: (id) => portraits[id].src,
+  skip(to) {
+    skip = { from: village.day, to, decade: Math.floor((village.day - 1) / (DAYS_PER_YEAR * 10)) };
+    book.progress({ year: yearOf(village.day), part: 0 });
+  },
+  stop: endSkip,
+});
+function endSkip() {
+  if (!skip) return;
+  skip = null;
+  book.progress(null);
+  // 건너뛴 세월의 소식이 한꺼번에 지도에 뜨지 않게 한다
+  progress = 0;
+  shot = null;
+  following = false;
+  eventSeen = toastSeen = village.events.at(-1) ?? null;
+  toastUntil = 0;
+  $('toast').hidden = true;
+  if (selected !== null && !village.residents[selected].alive) selected = null;
+  scene.settle();
+  effects.clear();
+  showText();
+  dirty = true;
+  if (book.isOpen) book.render(village);
+}
+function turnPages() {
+  const until = performance.now() + SKIP_BUDGET_MS;
+  while (village.day < skip.to && performance.now() < until) {
+    step(village);
+    checkGuesses();
+  }
+  if (village.day >= skip.to) return endSkip();
+  // 10년이 지날 때마다 그때까지 쓴 만큼 펼쳐 보여 준다
+  const decade = Math.floor((village.day - 1) / (DAYS_PER_YEAR * 10));
+  if (decade !== skip.decade) {
+    skip.decade = decade;
+    refreshPortraits();
+    book.render(village);
+  }
+  book.progress({ year: yearOf(village.day), part: (village.day - skip.from) / (skip.to - skip.from) });
+}
+$('open-book').addEventListener('click', () => {
+  refreshPortraits();
+  book.open(village);
+});
+
 function advance(seconds, now) {
   if (speed === '0') return 0;
   if (speed === 'max') {
@@ -452,10 +504,11 @@ function paint() {
   ctx.textBaseline = 'middle';
   const crowded = scene.partyTime() || scene.weddingTime(); // 잔칫상에 모이면 이름표가 상과 얼굴을 가린다
   for (const r of village.residents) {
+    if (!r.alive) continue;
     const c = scene.center(r, progress);
     const chosen = r.id === selected;
     // 지도가 아주 작을 때는 이름표가 이웃을 가리므로 고른 사람만 보여 준다
-    if (!r.alive || (!chosen && (speed === 'max' || c.inside || crowded || canvas.clientWidth < 260))) continue;
+    if (!chosen && (speed === 'max' || c.inside || crowded || canvas.clientWidth < 260)) continue;
     const y = sy(c.inside ? c.y + 27 : c.y + c.tall + 1) + (c.inside ? 0 : size * 0.65); // 발밑에 붙인다. 작은 지도에서 키 작은 아이를 가리지 않게
     const w = ctx.measureText(r.name).width + size * 0.7;
     const x = Math.min(width - w / 2, Math.max(w / 2, sx(c.x)));
@@ -535,6 +588,10 @@ function frame(now) {
   requestAnimationFrame(frame);
   const seconds = last === null ? 0 : Math.min(0.1, (now - last) / 1000);
   last = now;
+  if (book.isOpen) {
+    if (skip) turnPages();
+    return;
+  }
   if (speed !== '0' && !calm.matches) clock += seconds;
   const hours = advance(seconds, now);
   if (calm.matches) effects.clear();

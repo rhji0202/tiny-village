@@ -137,6 +137,38 @@ const mutants = [
     to: "'돈이 넉넉해서'",
     caught: '주민이 말하는 이유는 사실이다',
   },
+  {
+    name: '역사책이 혼례를 빠뜨린다',
+    file: 'src/sim/family.js',
+    from: "  record(v, 'wedding',",
+    to: "  if (moved) record(v, 'wedding',",
+    test: 'history',
+    caught: '일어난 일은 빠짐없이',
+  },
+  {
+    name: '역사책이 거짓을 적는다: 돌림병에 걸리지 않은 사람까지 앓았다고 센다',
+    file: 'src/sim/history.js',
+    from: '명 가운데 ${t.sick.length}명이',
+    to: '명 가운데 ${t.folk}명이',
+    test: 'history',
+    caught: '일어난 일은 빠짐없이',
+  },
+  {
+    name: '역사책이 거짓을 적는다: 살아 있는 더 나이 든 사람을 빠뜨린다',
+    file: 'src/sim/history.js',
+    from: 'best(v.residents, days)',
+    to: 'best(gone, days)',
+    test: 'history',
+    caught: '이름을 남긴 사람들은',
+  },
+  {
+    name: '역사책이 지난 일을 고쳐 쓴다: 나중에 더 큰 일이 생기면 앞의 기록이 지워진다',
+    file: 'src/sim/history.js',
+    from: 'const big = opening || e.guests > guests;',
+    to: 'const big = opening || e.guests >= Math.max(...v.chronicle.map((o) => o.guests ?? 0));',
+    test: 'history',
+    caught: '한번 쓴 줄은',
+  },
 ];
 
 function failedTests(dir, file) {

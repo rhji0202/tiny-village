@@ -104,11 +104,13 @@ const ICONS = {
   think: ['..kkk..', '.k...k.', '.....k.', '...kk..', '...k...', '.......', '...k...'],
   coin: ['..yyy..', '.yYyyy.', 'yyYyyyy', 'yyYyyyy', 'yyYyyyy', '.yYyyy.', '..yyy..'],
   sleep: ['.......', '.bbbbb.', '....b..', '...b...', '..b....', '.bbbbb.', '.......'],
+  heart: ['.......', '.hh.hh.', 'hhhhhhh', 'hhhhhhh', '.hhhhh.', '..hhh..', '...h...'],
+  angry: ['r.....r', '.r...r.', '..r.r..', '.......', '..r.r..', '.r...r.', 'r.....r'],
   rest: ['..g....', '.g..g..', '..g..g.', '.......', 'rrrrrr.', 'rrrrrrr', '.rrrr..'],
 };
 export function bubbles() {
   const out = {};
-  const palette = { w: '#e8dfc8', r: '#b5483a', k: '#3a302a', y: '#eeb33b', Y: '#c48d24', b: '#3f6fa8', g: '#a9a294' };
+  const palette = { w: '#e8dfc8', r: '#b5483a', k: '#3a302a', y: '#eeb33b', Y: '#c48d24', b: '#3f6fa8', g: '#a9a294', h: '#d8506f' };
   for (const [name, rows] of Object.entries(ICONS)) {
     const [img, ctx] = canvas(13, 15);
     ctx.fillStyle = '#fffdf6';

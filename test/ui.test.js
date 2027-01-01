@@ -105,7 +105,13 @@ test('목록까지 내려가서 이름을 눌러도 문장이 보인다', async 
     await speed(page, 0);
     const name = page.locator('#people button').last();
     await name.scrollIntoViewIfNeeded();
-    await page.evaluate(() => scrollBy(0, 120));
+    // 가로 화면에서는 고른 주민 칸이 위에 붙어 있다. 그 밑에 가려 누를 수 없는 곳까지는 내리지 않는다
+    const room = await name.evaluate((button) => {
+      const panel = document.getElementById('resident').getBoundingClientRect();
+      const { top } = button.getBoundingClientRect();
+      return panel.top < top ? top - panel.bottom : 120;
+    });
+    await page.evaluate((by) => scrollBy(0, Math.min(120, by)), room);
     const before = await name.boundingBox();
     await name.tap();
     const now = await page.getByTestId('now').boundingBox();
@@ -176,6 +182,32 @@ test('한자리에 머무는 주민은 움직이지 않고, 집에 있는 주민
     const at = await page.evaluate((id) => window.tinyVillage.whereIs(id), r.id);
     assert.ok(Math.abs((at.x - box.x) / (box.width / 320) - HOMES[r.id].x * TILE) < 2);
   }
+  await page.close();
+});
+
+test('큰 소식은 지도에 뜨고, 지금 궁금한 일을 누르면 그 사람의 꿈과 사이가 보인다', async () => {
+  const { page, problems } = await open(phone(390, 664));
+  const toast = page.locator('#toast');
+  await toast.waitFor({ state: 'visible' });
+  const v = await state(page);
+  assert.ok(v.events.some((e) => v.day === e.day));
+  assert.ok(v.events.map((e) => e.text).includes(await toast.textContent()));
+  await speed(page, 0);
+  const question = page.locator('#questions button').first();
+  assert.match(await question.textContent(), /요\?$/);
+  await question.tap();
+  const name = await page.locator('#resident .name b').textContent();
+  assert.ok((await question.textContent()).includes(name));
+  assert.match(await page.locator('#details').textContent(), /꿈/);
+  assert.match(await page.locator('#details').textContent(), /친구|앙숙|단짝/);
+  // 아주 빨리 감아도 소식은 계속 뜬다
+  await speed(page, 'max');
+  await page.waitForTimeout(4500);
+  assert.ok(await toast.isVisible());
+  await speed(page, 0);
+  // 멈춰 두면 잠시 뒤 걷혀 지도를 가리지 않는다
+  await toast.waitFor({ state: 'hidden', timeout: 6000 });
+  assert.deepEqual(problems, []);
   await page.close();
 });
 

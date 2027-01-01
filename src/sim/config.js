@@ -75,25 +75,83 @@ export const DEFAULT_CONFIG = {
   poorPantry: 2, // 살림이 빠듯하면 집에 두는 끼니도 줄인다
   poorExtraHours: 3, // 살림이 빠듯하면 더 오래 일한다
   cookSupplyDays: 2, // 재료는 며칠 치를 사 두는가
+  cookMinGain: 12, // 요리 한 번에 이만큼은 남아야 재료를 산다. 헐값에 만들어 다 같이 가난해지는 것을 막는다
   cookCapitalBatches: 1, // 이만큼의 재료를 살 돈이 없으면 요리사를 할 수 없다고 본다
 
   // 전직
-  reconsiderChance: 12, // 하루에 전직을 떠올릴 확률(%)
-  reconsiderChancePoor: 60, // 살림이 빠듯할 때
+  reconsiderChance: 5, // 하루에 전직을 떠올릴 확률(%)
+  reconsiderChancePoor: 30, // 살림이 빠듯할 때
   poorMoney: 110, // 이보다 적으면 살림이 빠듯하다고 느낀다
-  reconsiderGain: 1.25, // 벌이가 이만큼 나아야 고민을 시작한다
+  reconsiderGain: 1.5, // 벌이가 이만큼 나아야 고민을 시작한다
   reconsiderGainUrgent: 1.05, // 당장 먹고살기 어려우면 조금만 나아도 옮긴다
-  bigGain: 1.8, // 벌이가 이만큼 차이 나면 누구나 눈여겨본다
+  bigGain: 2.6, // 벌이가 이만큼 차이 나면 누구나 눈여겨본다
   mealsPerDay: 2, // 하루치 끼니. 이보다 적게 가졌거나 못 벌면 급하다고 느낀다
   settleDaysUrgent: 3,
   shelfFull: 0.95, // 시장 선반이 이만큼 차면 만들어도 팔 데가 없다고 본다
   shelfEmpty: 5, // 시장 재고가 이보다 적으면 거의 없다고 느낀다
   crowdNormal: 3,
-  crowdAversion: 0.18, // 같은 일을 하는 사람이 crowdNormal보다 한 명 많을 때마다 벌이를 이만큼 낮춰 본다
-  settleDays: 6, // 새 일을 시작하면 이만큼은 해 본다
+  crowdAversion: 0.18, // 같은 일을 하는 사람이 crowdNormal보다 한 명 많을 때마다 벌이를 이 비율로 낮춰 본다
+  settleDays: 20, // 새 일을 시작하면 이만큼은 해 본다
+  attachPerDay: 0.01, // 오래 한 일일수록 더 나은 벌이라야 떠난다
+  attachMax: 0.8,
+  attachMaster: 0.4, // 명인이거나 명인을 꿈꾸면 더 떠나기 싫다
   mullDays: 2,
   mullDaysPoor: 1,
   priceMemory: 0.3, // 평소 가격에 오늘 가격을 섞는 비율
+
+  // 성격과 꿈
+  chattySociable: 25,
+  dreams: { rich: 900, feast: 480, friends: 3, master: 100 }, // 돈(냥), 돈(냥), 친구 수, 날수
+  dreamNear: 0.66, // 이만큼 왔으면 이룰지 궁금해진다
+
+  // 사이 (-100~100). 가까워질 때와 멀어질 때의 문턱을 달리해 하루걸러 뒤집히지 않게 한다
+  startBond: [-5, 18],
+  oldFriends: 55,
+  oldFoes: -60,
+  friendAt: 40, friendUntil: 22,
+  bestAt: 80, bestUntil: 60,
+  foeAt: -35, foeUntil: -12,
+  pairBase: 30, // 장터에서 서로를 찾는 정도 = 이 값 + 사이
+  pairMin: 5, // 앙숙이라도 가끔은 마주친다
+  chatWarmth: [1, 4],
+  chattyWarmth: 1,
+  quarrelChance: 16, // 다툴 까닭이 있을 때 (%)
+  quarrelFriend: 10,
+  quarrelSore: 45, // 앙숙이거나 못 받은 돈이 있을 때
+  quarrelHurt: [18, 40],
+  envyMoney: 450,
+  envyTimes: 3,
+  makeupChance: 14, // 앙숙이 마주쳤을 때 (%)
+  makeupFeast: 20, // 잔치에서는 더 잘 풀린다
+  makeupScore: 8,
+  fadeAfter: 10, // 이만큼 못 만나면
+  fadeEvery: 3, // 며칠에 1씩 옅어진다
+
+  // 빌린 돈
+  lendMoney: 260, // 이보다 많이 가진 사람만 빌려준다
+  lendTrust: 15,
+  lendTrustWarm: 0,
+  lendTens: [5, 9], // 10냥 단위
+  lendDays: 8,
+  lendExtend: 6,
+  lendWarmth: 6,
+  repayKeep: 40, // 갚고도 이만큼은 남아야 갚는다
+  repayWarmth: 10,
+  repayLate: 3,
+  brokenPromise: 20,
+
+  // 잔치
+  feastNotice: 3, // 며칠 전에 알리는가
+  feastStart: 17,
+  feastEnd: 19,
+  feastSpare: 1.3, // 먹는 동안 값이 오를 것을 감안한 여유
+  feastGap: 12, // 잔치가 끝나고 다음 잔치를 알릴 때까지
+  feastRetry: 5,
+  feastWarmth: 6,
+  foeComes: 40, // 앙숙의 잔치에도 갈 확률(%)
+
+  newsHour: 9, // 빚을 갚고 잔치를 알리는 시각
+  maxEvents: 120,
 
   // 마을 소식이 되는 기준 (기준가의 배수)
   news: { high: 1.45, low: 0.62, calm: [0.85, 1.25], restock: 0.33, richerBy: 1.1, restAfterDays: 30 },

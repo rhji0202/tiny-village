@@ -1,7 +1,8 @@
 // 마을 장면. 마을 상태를 읽어서 그리기만 하고, 상태는 절대 바꾸지 않는다.
 import { bubbles, PERSON, personSheet, SHIRTS, tools } from './people.js';
 import { canvas, grain, rect } from './pixels.js';
-import { along, FIELD, HOMES, KITCHEN, MAP, POND, route, spot, STALLS, TILE, TREES, WELL } from './places.js';
+import { bondOf, isFriend, TALKS } from '../sim/bonds.js';
+import { along, FIELD, HOMES, KITCHEN, MAP, PLAZA, POND, route, spot, STALLS, TABLE, TILE, TREES, WELL } from './places.js';
 import { crop, drawGoods, ground, HOUSE, house, kitchen, KITCHEN_ART, STALL, stall, TREE, tree, well } from './scenery.js';
 
 const INDOORS = new Set(['sleep', 'eat']);
@@ -54,11 +55,15 @@ export function createScene(village) {
   }
   reserveSeats();
 
+  const partyDay = () => village.feast?.day === village.day && village.hour >= village.config.newsHour && village.residents[village.feast.host].alive;
+  const partyTime = () => partyDay() && village.hour >= village.config.feastStart;
+
   /** 장터에서 이야기하는 짝마다 서로 다른 자리를 준다 */
   const place = (r) => {
     if (r.place === 'kitchen') return spot(r, r.task.kind, seats.get(r.id) ?? 0);
-    const pairs = village.residents.filter((o) => o.alive && o.task.kind === 'chat' && o.id < o.task.with).map((o) => o.id);
-    return spot(r, r.task.kind, r.task.kind === 'chat' ? pairs.indexOf(Math.min(r.id, r.task.with)) : 0);
+    const pairs = village.residents.filter((o) => o.alive && TALKS.has(o.task.kind) && o.id < o.task.with).map((o) => o.id);
+    const talking = TALKS.has(r.task.kind);
+    return spot(r, talking ? (partyTime() ? 'party' : 'chat') : r.task.kind, talking ? pairs.indexOf(Math.min(r.id, r.task.with)) : 0);
   };
   const moves = village.residents.map((r) => {
     const here = place(r);
@@ -104,7 +109,7 @@ export function createScene(village) {
     const { kind } = r.task;
     const working = kind === 'work' && !p.moving;
     let { dir } = p;
-    if (!p.moving) dir = kind === 'chat' ? (r.id < r.task.with ? 'right' : 'left') : kind === 'trade' ? 'up' : working && r.job !== 'farmer' ? 'up' : 'down';
+    if (!p.moving) dir = TALKS.has(kind) ? (r.id < r.task.with ? 'right' : 'left') : kind === 'feast' ? (r.id % 2 ? 'up' : 'down') : kind === 'trade' ? 'up' : working && r.job !== 'farmer' ? 'up' : 'down';
     const step = p.moving ? [1, 0, 2, 0][Math.floor(clock * 9 + r.id) % 4] : 0;
 
     g.fillStyle = 'rgba(30,30,20,0.25)';
@@ -117,7 +122,8 @@ export function createScene(village) {
       g.ellipse(x, y, 9.5, 4.5, 0, 0, Math.PI * 2);
       g.stroke();
     }
-    const top = y - PERSON.foot + (working ? (Math.floor(clock * 3 + r.id) % 2) : 0);
+    const lively = working || ((kind === 'quarrel' || kind === 'feast') && !p.moving);
+    const top = y - PERSON.foot + (lively ? (Math.floor(clock * (kind === 'quarrel' ? 7 : 3) + r.id) % 2) : 0);
     // 팔러 가는 길이면 짐을 진다
     const load = Object.keys(SACK).filter((k) => k !== 'food' || r.job === 'cook').find((k) => r.goods[k] >= 3);
     const carry = p.moving && (r.task.to === 'market' || r.place === 'market') && load && r.job !== 'cook' ? load : null;
@@ -147,6 +153,9 @@ export function createScene(village) {
     let icon = null;
     if (kind === 'sleep' && p.inside) icon = 'sleep';
     else if (r.hunger >= village.config.hungerCritical && kind !== 'eat') icon = 'hungry';
+    else if (kind === 'quarrel') icon = 'angry';
+    else if (kind === 'makeup') icon = 'heart';
+    else if (kind === 'chat' && !p.moving && isFriend(bondOf(village, r.id, r.task.with))) icon = 'heart';
     else if (kind === 'chat' && Math.floor(clock / 1.3 + (r.id < r.task.with ? 0 : 1)) % 2) icon = 'talk';
     else if (r.mulling && Math.floor(clock / 2 + r.id) % 3 === 0) icon = 'think';
     else if (kind === 'trade' && !p.moving) icon = 'coin';
@@ -176,8 +185,38 @@ export function createScene(village) {
     g.fillRect(x - radius, y - radius, radius * 2, radius * 2);
   }
 
+  /** 잔칫상. 저녁이 되면 음식이 오른다 */
+  function table(served) {
+    const [x, y, w] = [Math.round(TABLE.x * TILE), Math.round(TABLE.y * TILE) - 8, Math.round(TABLE.w * TILE)];
+    g.fillStyle = 'rgba(30,30,20,0.25)';
+    g.fillRect(x + 1, y + 11, w - 2, 3);
+    rect(g, '#2b2320', x - 1, y - 1, w + 2, 11);
+    rect(g, '#f2ede0', x, y, w, 7);
+    rect(g, '#c0564a', x, y + 7, w, 2);
+    for (const leg of [x + 2, x + w - 5]) rect(g, '#6b4529', leg, y + 10, 3, 3);
+    if (!served) return;
+    for (let i = 0; i < 11; i++) {
+      const at = x + 5 + i * 12;
+      rect(g, '#8a5a2f', at, y + 2, 7, 3);
+      rect(g, ['#e9a75c', '#d8503f', '#8fb64b'][i % 3], at + 1, y + 1, 5, 2);
+    }
+  }
+
+  /** 장터 위에 걸린 잔치 등불 */
+  function lanterns(clock) {
+    const [x, y, w] = [Math.round(PLAZA.x * TILE), Math.round(PLAZA.y * TILE) - 8, Math.round(PLAZA.w * TILE)];
+    for (let i = 0; i <= w; i += 2) rect(g, '#5b4a3c', x + i, y + Math.round(Math.sin(((i % 40) / 40) * Math.PI) * 4), 2, 1);
+    for (let i = 0; i < 8; i++) {
+      const at = x + 10 + i * 20 - 2;
+      const drop = y + 4 - (i % 2 ? 0 : 1) + Math.round(Math.sin(clock * 2 + i) * 0.6);
+      rect(g, '#2b2320', at - 1, drop - 1, 7, 8);
+      rect(g, ['#d8503f', '#eeb33b', '#2f9c8f'][i % 3], at, drop, 5, 6);
+      rect(g, '#fff3c0', at + 2, drop + 2, 1, 2);
+    }
+  }
+
   /** t: 이번 1시간이 얼마나 지났는지 (0~1), clock: 움직임용 초 */
-  function draw(t, clock, selectedId, showNight = true) {
+  function draw(t, clock, selectedId, showNight = true, speech = false) {
     const { residents, market, config } = village;
     const people = residents.filter((r) => r.alive);
     g.imageSmoothingEnabled = false;
@@ -241,6 +280,11 @@ export function createScene(village) {
         }
       });
     }
+    const party = partyDay();
+    if (party) {
+      add(TABLE.y * TILE, () => table(village.hour >= config.feastStart - 1));
+      add(PLAZA.y * TILE + 70, () => lanterns(clock));
+    }
     for (const r of people) add(locate(r, t).y * TILE, () => person(r, t, clock, r.id === selectedId));
     things.sort((a, b) => a.y - b.y).forEach((thing) => thing.paint());
 
@@ -251,11 +295,12 @@ export function createScene(village) {
       g.fillRect(0, 0, WORLD.w, WORLD.h);
       g.globalCompositeOperation = 'lighter';
       HOMES.forEach((h, i) => residents[i] && awakeAtHome(residents[i], t) && glow(h.x * TILE, h.y * TILE - 10, 30, 0.5 * night));
+      if (party) for (let i = 0; i < 8; i++) glow(PLAZA.x * TILE + 10 + i * 20, PLAZA.y * TILE, 24, 0.5 * night);
       for (const s of STALLS) glow(s.x * TILE, s.y * TILE - 14, 34, 0.34 * night);
       if (people.some((r) => r.job === 'cook' && r.task.kind === 'work')) glow(KITCHEN.x * TILE - 13, KITCHEN.y * TILE - 6, 34, 0.5 * night);
       g.globalCompositeOperation = 'source-over';
     }
-    for (const r of people) emote(r, t, clock);
+    for (const r of people) if (!speech || !r.task.say) emote(r, t, clock); // 말풍선에 글이 나오면 그림은 뺀다
     return low;
   }
 
@@ -283,5 +328,5 @@ export function createScene(village) {
     return img.toDataURL();
   }
 
-  return { plan, settle, draw, pick, center, portrait, shirt: (r) => SHIRTS[r.id % SHIRTS.length][0] };
+  return { partyTime, plan, settle, draw, pick, center, portrait, shirt: (r) => SHIRTS[r.id % SHIRTS.length][0] };
 }

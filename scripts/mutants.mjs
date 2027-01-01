@@ -16,6 +16,20 @@ const mutants = [
     caught: '매시간 돈이 보존되고',
   },
   {
+    name: '돈이 샌다: 빌려준 사람의 돈이 줄지 않는다',
+    file: 'src/sim/story.js',
+    from: '  rich.money -= amount;\n',
+    to: '',
+    caught: '매시간 돈이 보존되고',
+  },
+  {
+    name: '이유가 거짓이다: 샘내는 사람과 부자의 까닭이 뒤바뀐다',
+    file: 'src/sim/story.js',
+    from: 'return poor === a ?',
+    to: 'return poor !== a ?',
+    caught: '주민이 말하는 이유는 사실이다',
+  },
+  {
     name: '시드를 무시한다: 늘 같은 난수로 시작한다',
     file: 'src/sim/village.js',
     from: 'rng: ((seed | 0)',

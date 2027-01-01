@@ -3,6 +3,7 @@
 import { GOODS, JOBS, josa } from './words.js';
 import { HOURS_PER_DAY } from './config.js';
 import { buyPrice, canBuy, sellPrice } from './market.js';
+import { atFeast, canFeast } from './story.js';
 
 const PLACE = { home: '집에', market: '시장에', field: '밭에', forest: '숲에', kitchen: '부엌에' };
 
@@ -42,11 +43,11 @@ export function wantsToSell(v, r) {
   return out;
 }
 
-/** 요리 한 번의 재료값과 음식값을 견준다 */
-export function cookingPays(v) {
+/** 요리 한 번에 남는 돈. 음식값에서 재료값을 뺀다 */
+export function cookingGain(v) {
   const { recipe } = v.config;
   const cost = recipe.grain * buyPrice(v, 'grain') + recipe.wood * buyPrice(v, 'wood');
-  return recipe.food * sellPrice(v, 'food') > cost;
+  return recipe.food * sellPrice(v, 'food') - cost;
 }
 
 const hasInputs = (v, r) => r.goods.grain >= v.config.recipe.grain && r.goods.wood >= v.config.recipe.wood;
@@ -65,7 +66,8 @@ export function inputPlan(v, r) {
     cost += need * buyPrice(v, g);
   }
   if (r.money < cost) return { ok: false, why: '재료 살 돈이 모자라서' };
-  if (r.goods.food >= v.config.mealsPerDay && !cookingPays(v)) return { ok: false, why: '재료값이 비싸 요리해도 남는 게 없어서' };
+  const gain = cookingGain(v);
+  if (r.goods.food >= v.config.mealsPerDay && gain < v.config.cookMinGain) return { ok: false, why: gain > 0 ? '재료값을 빼면 남는 게 너무 적어서' : '재료값이 비싸 요리해도 남는 게 없어서' };
   return { ok: true };
 }
 
@@ -99,6 +101,13 @@ export function decide(v, r) {
   if (r.hunger >= c.hungerCritical) {
     if (food > 0) return at(r, 'home', '배가 너무 고파서', task('eat', '배가 너무 고파서', '밥을 먹는 중'));
     if (canShop) return shop(r, '배가 몹시 고픈데 집에 음식이 없어서');
+  }
+
+  // 잔칫날 저녁에는 일손을 놓고 장터에 모인다
+  if (atFeast(v, r) && r.fatigue < c.fatigueExhausted) {
+    const host = v.residents[v.feast.host];
+    const why = host === r ? '잔치를 여는 날이라서' : `${host.name}의 잔치에 초대받아서`;
+    return at(r, 'market', why, canFeast(v, r) ? task('feast', why, '잔치 음식을 먹는 중') : task('stroll', why, '장터를 거니는 중'));
   }
 
   // 밤늦게는 웬만큼 배고프지 않으면 상을 차리지 않고 잔다
@@ -204,7 +213,7 @@ export function expectedIncome(v, r, job) {
   }[job];
   // 사람이 몰린 일은 곧 값이 떨어진다고 내다본다. 모두가 같은 일로 몰려가는 것을 막는다
   const others = v.residents.filter((o) => o.alive && o.id !== r.id && o.job === job).length;
-  const crowd = 1 + c.crowdAversion * (others + 1 - c.crowdNormal);
+  const crowd = (1 + c.crowdAversion) ** (others + 1 - c.crowdNormal);
   return (Math.max(0, worth) * rate * r.talent[job]) / 100000 / crowd;
 }
 

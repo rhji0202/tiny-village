@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { createVillage, explain, run, step, totalMoney } from '../src/sim/village.js';
 import { decide } from '../src/sim/decide.js';
+import { bondOf } from '../src/sim/bonds.js';
+import { openQuestions } from '../src/sim/story.js';
 import { DEFAULT_CONFIG, HOURS_PER_YEAR } from '../src/sim/config.js';
 import { buyOne, buyPrice, priceAt, sellOne, sellPrice } from '../src/sim/market.js';
 
@@ -59,7 +61,8 @@ function watchDays(v, hours) {
     const before = v.residents.map((r) => ({ kind: r.task.kind, hunger: r.hunger, fatigue: r.fatigue }));
     step(v);
     v.residents.forEach((r, i) => {
-      if (before[i].kind === 'eat' && r.hunger < before[i].hunger) seen[i].add('eat');
+      // 잔치 음식도 끼니다. 집에서 먹을 때처럼 배고픔이 실제로 줄어야만 먹은 것으로 친다
+      if (['eat', 'feast'].includes(before[i].kind) && r.hunger < before[i].hunger) seen[i].add('eat');
       if (before[i].kind === 'sleep' && r.fatigue <= before[i].fatigue) seen[i].add('sleep');
     });
     if (v.day === day) continue;
@@ -129,6 +132,16 @@ const TRUE_WHEN = [
   [/^아침을 느긋하게/, (v) => v.hour < 12],
   [/^딱히 급한 일이 없어서/, (v, r) => !(r.hunger >= 50 && r.goods.food === 0) && !(r.dayOff && r.money >= r.comfort && r.workedToday === 0 && v.hour > r.wake && v.hour < 17)],
   [/^사람들 얼굴이 보고 싶어서/, (v, r) => r.outing],
+  [/^잔치를 여는 날이라서/, (v, r) => v.feast.host === r.id && v.feast.day === v.day],
+  [/^(.+)의 잔치에 초대받아서/, (v, r, m) => v.residents[v.feast.host].name === m[1] && v.feast.day === v.day && !v.feast.skip.includes(r.id)],
+  [/^빌려준 돈을 아직 못 받아서/, (v, r) => v.debts.some((d) => d.from === r.id && d.to === r.task.with && d.late > 0)],
+  [/^빌린 돈을 재촉받아서/, (v, r) => v.debts.some((d) => d.to === r.id && d.from === r.task.with && d.late > 0)],
+  [/^지난 일이 아직 풀리지 않아서/, (v, r) => bondOf(v, r.id, r.task.with).stage === 'foe'],
+  [/^(.+)[이가] 훨씬 부유한 게 샘나서/, (v, r, m) => v.residents[r.task.with].name === m[1] && v.residents[r.task.with].money > r.money * 2],
+  [/^(.+)[이가] 샘내는 말에 발끈해서/, (v, r, m) => v.residents[r.task.with].name === m[1] && r.money > v.residents[r.task.with].money * 2],
+  [/^둘 다 (곡식|장작|음식)[을를] 파는 경쟁자라서/, (v, r, m) => [r, v.residents[r.task.with]].every((o) => WORKPLACE[o.job] === { 곡식: 'field', 장작: 'forest', 음식: 'kitchen' }[m[1]])],
+  [/^(.+)[과와] 다툰 일을 풀고 싶어서/, (v, r, m) => v.residents[r.task.with].name === m[1] && bondOf(v, r.id, r.task.with).madeUp === v.day],
+  [/^재료값을 빼면 남는 게 너무 적어서/, (v, r) => r.job === 'cook' && 2 * sellPrice(v, 'food') - 2 * buyPrice(v, 'grain') - buyPrice(v, 'wood') < v.config.cookMinGain],
   [/^(.+)[을를] 만나서/, (v, r, m) => {
     const friend = v.residents.find((o) => o.name === m[1]);
     return friend.alive && friend.place === 'market' && friend.task.kind === 'chat' && friend.task.with === r.id && r.task.with === friend.id;
@@ -145,6 +158,9 @@ const DOING = {
   work: (r) => r.place === WORKPLACE[r.job] && /(밭|숲|부엌)에서/.test(r.task.doing),
   trade: (r) => r.place === 'market' && /장을 보는|흥정하는/.test(r.task.doing),
   stroll: (r) => r.place === 'market' && /장터를 거니는/.test(r.task.doing),
+  feast: (r) => r.place === 'market' && /잔치 음식을 먹는/.test(r.task.doing),
+  quarrel: (r, v) => r.place === 'market' && /말다툼하는/.test(r.task.doing) && v.residents[r.task.with].task.with === r.id,
+  makeup: (r, v) => r.place === 'market' && /화해하는/.test(r.task.doing) && v.residents[r.task.with].task.with === r.id,
   chat: (r) => r.place === 'market' && /장터에서 이야기하는/.test(r.task.doing),
 };
 const good = (word) => ({ 곡식: 'grain', 장작: 'wood', 음식: 'food' })[word];
@@ -161,7 +177,7 @@ test('주민이 말하는 이유는 사실이다', () => {
         const rule = TRUE_WHEN.find(([pattern]) => pattern.test(r.task.why));
         assert.ok(rule, `확인할 방법이 없는 이유: ${explain(r)}`);
         assert.ok(rule[1](v, r, r.task.why.match(rule[0])), `시드 ${seed}, ${v.day}일 ${v.hour}시, ${r.name}: "${explain(r)}"은 사실이 아니다`);
-        assert.ok(DOING[r.task.kind](r), `${explain(r)}: 실제로는 ${r.place}에서 ${r.task.kind}`);
+        assert.ok(DOING[r.task.kind](r, v), `${explain(r)}: 실제로는 ${r.place}에서 ${r.task.kind}`);
       }
     }
   }
@@ -247,6 +263,83 @@ test('팔았다가 되사면 본전이고, 모든 선반이 차도 시장 금고
     while (sellOne(v, r, g));
     assert.equal(v.market.stock[g], v.config.goods[g].cap, `${g}: 금고가 먼저 바닥났다`);
   }
+});
+
+/** 마을을 돌리며 소식을 빠짐없이 모은다 */
+function historyOf(v, hours, look = () => {}) {
+  const seen = new Set(v.events);
+  for (let h = 0; h < hours; h++) {
+    look(v);
+    step(v);
+    for (const e of v.events) seen.add(e);
+  }
+  return [...seen];
+}
+
+test('마을마다 친구, 다툼, 빚, 잔치, 이룬 꿈이 생기고 직업은 드물게 바뀐다', () => {
+  let changes = 0;
+  for (const seed of SEEDS) {
+    const v = createVillage(seed);
+    let jobs = v.residents.map((r) => r.job);
+    const events = historyOf(v, HOURS_PER_YEAR, () => {
+      const now = v.residents.map((r) => r.job);
+      changes += now.filter((job, i) => job !== jobs[i]).length;
+      jobs = now;
+    });
+    for (const kind of ['friend', 'quarrel', 'debt', 'feast', 'dream']) assert.ok(events.some((e) => e.kind === kind && e.day > 1), `시드 ${seed}: ${kind} 소식이 없다`);
+    const stages = Object.values(v.bonds).map((b) => b.stage);
+    assert.ok(stages.includes('plain') && new Set(stages).size >= 2, `시드 ${seed}: 모두가 같은 사이다`);
+  }
+  assert.ok(changes / SEEDS.length < 40, `한 해 평균 ${changes / SEEDS.length}번 직업을 바꾼다`);
+});
+
+test('첫 엿새 동안에도 시드 30개 모두 결말이 궁금한 일이 있다', () => {
+  for (const seed of SEEDS) {
+    const v = createVillage(seed);
+    for (let h = 0; h < 24 * 6; h++) {
+      const before = JSON.stringify(v);
+      assert.ok(openQuestions(v).length > 0, `시드 ${seed}, ${v.day}일 ${v.hour}시`);
+      assert.equal(JSON.stringify(v), before, '질문을 고르다 마을을 바꾸었다');
+      step(v);
+    }
+  }
+});
+
+test('빌린 돈은 약속한 날 정확히 그만큼 돌아가고, 못 갚으면 사이가 나빠진다', () => {
+  for (const [money, paid] of [[500, true], [50, false]]) {
+    const v = createVillage(1);
+    const [from, to] = v.residents;
+    Object.assign(from, { nature: 'proud', task: { kind: 'sleep' }, place: 'home', fatigue: 90 });
+    Object.assign(to, { money, task: { kind: 'sleep' }, place: 'home', fatigue: 90 });
+    v.hour = v.config.newsHour - 1;
+    v.debts = [{ from: 0, to: 1, amount: 70, due: v.day, late: 0 }];
+    const had = from.money;
+    const { score } = bondOf(v, 0, 1);
+    step(v);
+    assert.equal(from.money, paid ? had + 70 : had);
+    assert.equal(to.money, paid ? money - 70 : money);
+    assert.equal(v.debts.length, paid ? 0 : 1);
+    assert.equal(bondOf(v, 0, 1).score > score, paid);
+  }
+});
+
+test('잔치 음식값은 잔치를 연 사람이 모두 낸다', () => {
+  let feasts = 0;
+  for (const seed of SEEDS.slice(0, 10)) {
+    const v = createVillage(seed, { lendMoney: 1e9 }); // 같은 시각에 오간 빌린 돈과 섞이지 않게
+    for (let h = 0; h < HOURS_PER_YEAR / 4; h++) {
+      const before = v.residents.map((r) => ({ money: r.money, food: r.goods.food, kind: r.task.kind }));
+      const host = v.feast?.host;
+      step(v);
+      if (!before.some((r) => r.kind === 'feast')) continue;
+      feasts++;
+      assert.ok(v.residents[host].money < before[host].money);
+      v.residents.forEach((r, i) => {
+        if (before[i].kind === 'feast' && i !== host) assert.deepEqual([r.money, r.goods.food], [before[i].money, before[i].food]);
+      });
+    }
+  }
+  assert.ok(feasts > 5);
 });
 
 test('1년을 화면 없이 2초 안에 돌린다', () => {

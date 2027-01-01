@@ -5,8 +5,7 @@ import { chance, randInt, shuffled } from './rng.js';
 import { buyOne, buyPrice, canBuy, sellOne, sellPrice } from './market.js';
 import { bestJob, decide, expectedIncome, isPoor, isResting, mealsToKeep, wantsToSell } from './decide.js';
 import { GOODS, JOBS, NAMES, josa } from './words.js';
-
-const MAX_EVENTS = 120;
+import { eatAtFeast, giveNature, log, morning, pairUp, startBonds, watchFeast } from './story.js';
 
 export function createVillage(seed = 1, overrides = {}) {
   if (!Number.isSafeInteger(seed)) throw new TypeError(`시드는 정수여야 합니다: ${seed}`);
@@ -23,6 +22,10 @@ export function createVillage(seed = 1, overrides = {}) {
     events: [],
     missed: [], // 하루에 한 번도 못 먹었거나 못 잔 기록
     richest: null,
+    bonds: {}, // '작은 번호-큰 번호' → 둘의 사이
+    debts: [], // { from: 빌려준 사람, to: 빌린 사람, amount, due, late }
+    feast: null, // 다가오는 잔치
+    nextFeast: 0,
   };
   for (const good of Object.keys(GOODS)) {
     v.market.stock[good] = config.goods[good].start;
@@ -49,7 +52,8 @@ export function createVillage(seed = 1, overrides = {}) {
       bedtime,
       wake: bedtime + config.sleepHours - HOURS_PER_DAY,
       workHours: randInt(v, config.workHours),
-      comfort: Math.round(randInt(v, config.comfortMoney) / 10) * 10,
+      thrift: Math.round(randInt(v, config.comfortMoney) / 10) * 10, // 타고난 씀씀이
+      comfort: 0, // 지금 모으려는 돈. 꿈에 따라 늘어난다
       pantry: randInt(v, config.pantry),
       sociable: randInt(v, config.sociable),
       talent: { farmer: randInt(v, config.talent), woodcutter: randInt(v, config.talent), cook: randInt(v, config.talent) },
@@ -59,6 +63,11 @@ export function createVillage(seed = 1, overrides = {}) {
       dayOff: false,
       outing: false,
       jobSince: -99,
+      jobDays: 0, // 지금 일을 이어 온 날
+      master: null, // 명인이 된 직업
+      nature: null,
+      dream: null,
+      dreamsDone: 0,
       restedOn: 0,
       mulling: null, // { job, until } 전직을 고민하는 중
       broke: false,
@@ -67,6 +76,8 @@ export function createVillage(seed = 1, overrides = {}) {
       diary: [], // 최근에 한 일
     });
   }
+  for (const r of v.residents) giveNature(v, r);
+  startBonds(v);
   for (const r of v.residents) {
     planDay(v, r);
     if (r.dayOff) r.restedOn = v.day;
@@ -79,11 +90,6 @@ export function createVillage(seed = 1, overrides = {}) {
 export const totalMoney = (v) => v.residents.reduce((sum, r) => sum + r.money, v.market.money);
 export const explain = (r) => (r.alive ? `${r.task.why} ${r.task.doing}` : r.task.why);
 
-function log(v, kind, text, who = null) {
-  v.events.push({ day: v.day, hour: v.hour, kind, text, who });
-  if (v.events.length > MAX_EVENTS) v.events.shift();
-}
-
 /** 모두의 다음 1시간을 정한 뒤, 장터를 거니는 사람끼리 짝을 지어 이야기하게 한다 */
 function assignAll(v, people) {
   const before = people.map((r) => r.task.doing);
@@ -92,13 +98,7 @@ function assignAll(v, people) {
     r.from = r.place;
     r.task = next;
   }
-  const strolling = people.filter((r) => r.task.kind === 'stroll');
-  for (let i = 0; i + 1 < strolling.length; i += 2) {
-    const [a, b] = [strolling[i], strolling[i + 1]];
-    for (const [me, friend] of [[a, b], [b, a]]) {
-      me.task = { kind: 'chat', with: friend.id, why: `${josa(friend.name, '을/를')} 만나서`, doing: '장터에서 이야기하는 중' };
-    }
-  }
+  pairUp(v, people.filter((r) => r.task.kind === 'stroll'));
   people.forEach((r, i) => {
     if (r.task.doing === before[i]) return;
     r.diary.push({ day: v.day, hour: v.hour, text: explain(r) });
@@ -119,7 +119,9 @@ export function step(v) {
     endDay(v);
   }
   for (const r of order) if (r.alive && v.hour === r.wake) wakeUp(v, r);
+  if (v.hour === v.config.newsHour) morning(v);
   watchMarket(v);
+  watchFeast(v);
   assignAll(v, order.filter((r) => r.alive));
 }
 
@@ -135,6 +137,11 @@ function finish(v, r) {
     r.goods.food--;
     r.hunger = Math.max(0, r.hunger - v.config.mealRelief);
     r.ateToday++;
+  } else if (kind === 'feast') {
+    if (eatAtFeast(v, r)) {
+      r.hunger = Math.max(0, r.hunger - v.config.mealRelief);
+      r.ateToday++;
+    }
   } else if (kind === 'sleep') r.sleptToday++;
   else if (kind === 'work') work(v, r);
   else if (kind === 'trade') trade(v, r);
@@ -179,7 +186,7 @@ function buyInputs(v, r) {
     const mealMoney = r.goods.food > 0 ? 0 : buyPrice(v, 'food');
     const worth = recipe.food * sellPrice(v, 'food');
     const needForSelf = r.goods.food < v.config.mealsPerDay && b === 1;
-    if (!needForSelf && (cost > worth || r.money - cost < mealMoney)) break;
+    if (!needForSelf && (worth - cost < v.config.cookMinGain || r.money - cost < mealMoney)) break;
     for (const good of ['grain', 'wood']) for (let i = 0; i < need[good]; i++) buyOne(v, r, good);
   }
 }
@@ -187,7 +194,7 @@ function buyInputs(v, r) {
 function feel(v, r) {
   const c = v.config;
   const asleep = r.task.kind === 'sleep';
-  if (r.task.kind !== 'eat') r.hunger = Math.min(100, r.hunger + (asleep ? c.hungerAsleep : c.hungerAwake));
+  if (r.task.kind !== 'eat' && r.task.kind !== 'feast') r.hunger = Math.min(100, r.hunger + (asleep ? c.hungerAsleep : c.hungerAwake));
   const tired = asleep ? c.fatigueSleep : c.fatigueAwake + (r.task.kind === 'work' ? c.fatigueWork : 0);
   r.fatigue = Math.max(0, Math.min(100, r.fatigue + tired));
   if (r.hunger >= 60 && !asleep) r.hungerNote = explain(r);
@@ -261,12 +268,12 @@ function changeJob(v, r, job) {
   r.job = job;
   r.progress = 0;
   r.jobSince = v.day;
+  r.jobDays = 0;
   r.mulling = null;
 }
 
 function considerJob(v, r) {
   const c = v.config;
-  const gain = (job) => expectedIncome(v, r, job) / Math.max(0.1, expectedIncome(v, r, r.job));
   const poor = isPoor(v, r);
   const lastOne = !v.residents.some((o) => o.alive && o.id !== r.id && o.job === r.job);
   const was = JOBS[r.job].name;
@@ -287,7 +294,10 @@ function considerJob(v, r) {
   }
   // 하루 두 끼 값도 못 버는 처지면 눈치 볼 새가 없다
   const urgent = poor && expectedIncome(v, r, r.job) * r.workHours < c.mealsPerDay * v.market.usual.food;
-  const enough = urgent ? c.reconsiderGainUrgent : c.reconsiderGain;
+  const attached = Math.min(c.attachMax, r.jobDays * c.attachPerDay) + (r.dream === 'master' || r.master === r.job ? c.attachMaster : 0);
+  const enough = urgent ? c.reconsiderGainUrgent : c.reconsiderGain + attached;
+
+  const gain = (job) => expectedIncome(v, r, job) / Math.max(0.1, expectedIncome(v, r, r.job));
 
   if (r.mulling) {
     if (v.day < r.mulling.until) return;

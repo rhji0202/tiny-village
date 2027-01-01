@@ -2,10 +2,14 @@
 
 주민 10명이 스스로 먹고, 일하고, 거래하며 살아가는 시뮬레이션입니다. 목표와 완료 기준은 [docs/PRODUCT.md](docs/PRODUCT.md)에 있습니다.
 
-Node 22 이상이 필요합니다.
+Node 22 이상이 필요합니다. 화면은 빌드 없이 그대로 열립니다.
 
+- `npm start`: http://localhost:8080 에서 마을 보기
 - `npm test`: 완료 기준 테스트
+- `npm run test:ui`: 휴대폰 크기 화면 테스트 (`npm ci`와 `npx playwright install chromium`이 먼저 필요)
 - `npm run report`: 시드 30개의 1년 요약표
-- `npm run verify`: 위의 둘에 더해, 일부러 심은 버그를 테스트가 잡는지까지 확인
+- `npm run verify`: 위의 모두에 더해, 일부러 심은 버그를 테스트가 잡는지까지 확인
 
 마을의 수치는 모두 `src/sim/config.js`에 있습니다.
+
+그림은 전부 `src/ui`의 코드로 그립니다. `people.js`는 캐릭터, `scenery.js`는 건물과 환경, `places.js`는 지도와 길입니다.

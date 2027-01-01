@@ -164,7 +164,7 @@ function trade(v, r) {
     for (let i = 0; i < count; i++) if (!sellOne(v, r, good)) break;
   }
   while (r.goods.food < mealsToKeep(v, r) && canBuy(v, r, 'food')) buyOne(v, r, 'food');
-  if (r.job === 'cook' && !isResting(r)) buyInputs(v, r);
+  if (r.job === 'cook' && !isResting(v, r)) buyInputs(v, r);
 }
 
 /** 며칠 치 재료를, 남는 장사일 때만, 밥값은 남겨 두고 산다 */
@@ -178,7 +178,7 @@ function buyInputs(v, r) {
     const cost = Math.max(0, need.grain) * buyPrice(v, 'grain') + Math.max(0, need.wood) * buyPrice(v, 'wood');
     const mealMoney = r.goods.food > 0 ? 0 : buyPrice(v, 'food');
     const worth = recipe.food * sellPrice(v, 'food');
-    const needForSelf = r.goods.food < 2 && b === 1;
+    const needForSelf = r.goods.food < v.config.mealsPerDay && b === 1;
     if (!needForSelf && (cost > worth || r.money - cost < mealMoney)) break;
     for (const good of ['grain', 'wood']) for (let i = 0; i < need[good]; i++) buyOne(v, r, good);
   }
@@ -272,13 +272,13 @@ function considerJob(v, r) {
   const was = JOBS[r.job].name;
 
   // 음식이 동나면 재료를 구할 수 있는 사람이 스스로 솥을 건다
-  if (r.job !== 'cook' && r.goods.food < 2 && v.market.stock.food < c.shelfEmpty && expectedIncome(v, r, 'cook') > 0) {
+  if (r.job !== 'cook' && r.goods.food < c.mealsPerDay && v.market.stock.food < c.shelfEmpty && expectedIncome(v, r, 'cook') > 0) {
     changeJob(v, r, 'cook');
     log(v, 'job', `시장에 음식이 없자 ${josa(r.name, '이/가')} ${was} 일을 놓고 직접 요리하기로 했습니다.`, r.id);
     return;
   }
   // 지금 일로는 한 푼도 벌 수 없다
-  if (expectedIncome(v, r, r.job) === 0 && r.goods.food < 2) {
+  if (expectedIncome(v, r, r.job) === 0 && r.goods.food < c.mealsPerDay) {
     const job = bestJob(v, r);
     if (job === r.job) return;
     changeJob(v, r, job);
@@ -286,7 +286,7 @@ function considerJob(v, r) {
     return;
   }
   // 하루 두 끼 값도 못 버는 처지면 눈치 볼 새가 없다
-  const urgent = poor && expectedIncome(v, r, r.job) * r.workHours < 2 * v.market.usual.food;
+  const urgent = poor && expectedIncome(v, r, r.job) * r.workHours < c.mealsPerDay * v.market.usual.food;
   const enough = urgent ? c.reconsiderGainUrgent : c.reconsiderGain;
 
   if (r.mulling) {

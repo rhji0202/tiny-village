@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 jobs:
-  verify:
+  simulation:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -14,4 +14,24 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm run verify
+      - run: npm test
+      - run: npm run test:mutants
+      - run: npm run report
+  screen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:ui
+  # main 병합 규칙이 요구하는 검사 이름이다. 위의 둘이 모두 통과해야만 통과한다.
+  verify:
+    needs: [simulation, screen]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.simulation.result }}" = success && test "${{ needs.screen.result }}" = success

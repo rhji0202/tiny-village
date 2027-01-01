@@ -32,6 +32,10 @@ const DOORSTEP = [0.9, -0.9, 1.4, -1.4, 0.45, -0.45];
 /** 마을에 처음 온 사람이 들어서는 길목 */
 export const GATE = { x: 0.8, y: ROADS.middle, road: ROADS.middle };
 
+/** 떠돌이 상인이 수레를 세우는 곳과, 구경하는 사람들이 서는 곳 */
+export const CART = { x: 5.5, y: 15.75, road: ROADS.middle };
+const ONLOOKERS = [[5.2, 14.3], [6.1, 14.5], [4.3, 14.5], [3.5, 15], [7, 14.6], [3.6, 16], [7.8, 14.9], [4.4, 16.4]];
+
 /**
  * 그 장소에서 이 주민이 서는 자리.
  * turn은 집 식구, 부엌에 있는 사람, 이야기하는 짝 가운데 몇 번째인지, slot은 살아 있는 사람마다 하나씩 가진 번호
@@ -52,6 +56,7 @@ export function spot(r, kind = 'rest', turn = 0, slot = r.id) {
     const rows = { chat: [14.6, 13.8, 15.4], party: [15.2, 13.3, 15.9], guest: [15.1, 14.5, 15.7] }[kind];
     return { x: (row === 1 ? 7.1 : 6.2) + (turn % 3) * 3 + (r.id < r.task.with ? 0 : 1.5), y: rows[row], road: ROADS.middle };
   }
+  if (kind === 'browse') return { x: ONLOOKERS[slot % 8][0] + (slot > 7 ? 0.4 : 0), y: ONLOOKERS[slot % 8][1], road: ROADS.middle };
   if (kind === 'wed') return { x: turn ? 10.5 : 9.5, y: 13, road: ROADS.middle };
   if (kind === 'stroll') return { x: 14.6, y: 14.1, road: ROADS.middle };
   return { x: 5.9 + i * 0.9 - (second ? 0.45 : 0), y: 12.9 + (i % 2) * 0.5 + (second ? 0.25 : 0), road: ROADS.middle };

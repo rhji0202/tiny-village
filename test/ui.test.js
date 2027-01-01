@@ -237,6 +237,35 @@ test('세월이 흐르면 아이와 가족이 화면에 보이고, 늘어난 주
   await page.close();
 });
 
+test('상인을 구경하는 주민을 누를 수 있고, 흉년이 들면 날짜 옆과 소식에 계속 보인다', async () => {
+  await Promise.all([phone(390, 664), phone(740, 340)].map(async (size) => {
+    const { page, problems } = await open(size, '?seed=2'); // 사흘째에 상인이 오고 첫 달에 흉년이 드는 마을
+    assert.ok(await page.locator('#trouble').isHidden());
+    await speed(page, 10);
+    await page.waitForFunction(() => window.tinyVillage.state.residents.some((r) => r.task.kind === 'browse'), null, { polling: 20, timeout: 30000 });
+    await speed(page, 0);
+    await page.evaluate(() => scrollTo(0, 0));
+    await tapEveryone(page);
+    await speed(page, 'max');
+    await page.waitForFunction(() => window.tinyVillage.state.day >= (window.tinyVillage.state.trials[0]?.start ?? 1e9) + 8);
+    await speed(page, 0);
+    await page.evaluate(() => scrollTo(0, 0));
+    const v = await state(page);
+    const [t] = v.trials;
+    assert.equal(await page.locator('#trouble').textContent(), v.day < t.until ? `흉년 ${v.day - t.start + 1}일째` : '흉년에서 회복 중');
+    const [chip, when] = [await page.locator('#trouble').boundingBox(), await page.locator('#when').boundingBox()];
+    assert.ok(chip.x + chip.width <= when.x || chip.y + chip.height <= when.y + 1, '흉년 표시가 날짜와 겹친다');
+    assert.match(await page.locator('#news .famine').first().textContent(), /흉년/);
+    await tapEveryone(page);
+    if (process.env.SHOTS) {
+      mkdirSync(process.env.SHOTS, { recursive: true });
+      await page.screenshot({ path: `${process.env.SHOTS}/famine-${size.viewport.width}.png` });
+    }
+    assert.deepEqual(problems, []);
+    await page.close();
+  }));
+});
+
 /** 지금 지도가 얼마나 확대되어 있는지. 두 집 사이의 화면 거리로 잰다 */
 const zoomOf = (page) => page.evaluate(() => window.tinyVillage.view.zoom);
 

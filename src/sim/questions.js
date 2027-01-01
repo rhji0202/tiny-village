@@ -1,6 +1,7 @@
 // 지금 궁금한 일: 아직 결말이 나지 않은 일을 질문으로 돌려준다. 상태를 바꾸지 않는다.
 import { ageOf, bondOf, canMarry, childrenOf, dreamProgress, foesOf, isChild } from './bonds.js';
 import { DAYS_PER_YEAR } from './config.js';
+import { trouble } from './events.js';
 import { JOBS, josa } from './words.js';
 
 const alive = (v) => v.residents.filter((r) => r.alive);
@@ -21,6 +22,22 @@ export function openQuestions(v) {
     const [a, b] = v.wedding.pair.map((id) => v.residents[id]);
     const when = v.wedding.day === v.day ? '오늘' : inDays(v.wedding.day - v.day);
     out.push({ rank: 0.5, kind: 'wedding', who: a.id, text: b ? `${when} 혼례를 올리는 ${josa(a.name, '과/와')} ${josa(b.name, '은/는')} 잘 살까요?` : `${when} ${josa(a.name, '과/와')} 혼인하러 이웃 마을에서 누가 올까요?` });
+  }
+  const t = trouble(v);
+  if (t && alive(v).length) {
+    const adults = alive(v).filter((r) => !isChild(r));
+    const poorest = adults.reduce((a, b) => (a && a.money <= b.money ? a : b), null) ?? alive(v)[0];
+    if (t.kind === 'famine') {
+      const text = v.day < t.start ? `${inDays(t.start - v.day)} 흉년이 들면 ${v.config.famineGuess}냥까지 곡식값이 오를까요?` : v.day < t.until ? `이번 흉년에 곡식값이 ${v.config.famineGuess}냥까지 오를까요?` : `흉년이 지난 지금, ${poorest.name}의 살림도 다시 일어설까요?`;
+      out.push({ rank: -1, kind: 'famine', who: poorest.id, text });
+    } else {
+      const ill = alive(v).find((r) => r.ill?.plague) ?? poorest;
+      out.push({ rank: -1, kind: 'plague', who: ill.id, text: `${ill.name}도 걸린 돌림병이 주민 ${Math.ceil(t.folk * v.config.plagueGuess)}명에게까지 번질까요?` });
+    }
+  }
+  if (v.trader && !t) {
+    const fan = alive(v).filter((r) => !isChild(r)).reduce((a, b) => (a && a.money >= b.money ? a : b), null);
+    if (fan) out.push({ rank: 0.3, kind: 'trader', who: fan.id, text: `떠돌이 상인의 ${josa(v.trader.keepsake, '을/를')} 누가 사게 될까요?` });
   }
   const single = [];
   for (const r of alive(v)) {

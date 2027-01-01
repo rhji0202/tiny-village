@@ -41,6 +41,7 @@ parentPort.on('message', (seed) => {
   const alive = v.residents.filter((r) => r.alive);
   parentPort.postMessage({
     seed, problems, fewest, most,
+    trials: v.trials.map(({ kind, until, recovered, sick, dead }) => ({ kind, late: recovered === null ? null : recovered - until, sick: sick.length, dead })),
     births: births.length - 1,
     gap: Math.max(...[...births, YEARS].map((year, i, all) => (i ? year - all[i - 1] : 0))),
     now: alive.length,

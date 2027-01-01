@@ -4,13 +4,14 @@ import { buyPrice, sellPrice } from '../sim/market.js';
 import { createVillage, explain, step } from '../sim/village.js';
 import { GOODS, JOBS, josa } from '../sim/words.js';
 import { ageOf, bondOf, childrenOf, dreamProgress, dreamText, foesOf, friendsOf, isBaby, isChild, kinship, kinWord, NATURES, STAGES, TALKS } from '../sim/bonds.js';
+import { trouble } from '../sim/events.js';
 import { openQuestions } from '../sim/questions.js';
 import { createCamera } from './camera.js';
 import { createCritters } from './critters.js';
 import { createEffects } from './effects.js';
 import { betOn, createGuesses } from './guesses.js';
 import { createScene, darkness, WORLD } from './scene.js';
-import { PLAZA, TILE } from './places.js';
+import { FIELD, PLAZA, TILE } from './places.js';
 
 const SECONDS_PER_HOUR = 2; // 1배속에서 마을의 1시간
 const MAX_HOURS_PER_FRAME = 13; // 최대 속도. 1년이 11초쯤이라 소식을 눈으로 좇을 수 있다
@@ -87,6 +88,7 @@ function showResident() {
     parts.push(el('dl', {}, meter('배고픔', r.hunger, village.config.hungerCritical), meter('피로', r.fatigue, village.config.fatigueExhausted - 10),
       ...(isChild(r) ? [] : [fact('가진 돈', `${r.money}냥 (목표 ${r.comfort}냥)`), fact('가진 물건', store || '없음')])));
     parts.push(...familyOf(r));
+    if (r.keepsakes.length) parts.push(el('p', { className: 'debt', textContent: `간직한 물건: ${r.keepsakes.map(keepsakeText(r)).join(', ')}` }));
     if (isChild(r)) {
       const years = village.config.adultAge - ageOf(village, r);
       parts.push(el('p', { className: 'dream', textContent: `${village.config.adultAge}살이 되면 일을 시작합니다. ${years}년 남았습니다.` }));
@@ -120,6 +122,9 @@ function showResident() {
     details.replaceChildren(...parts);
   }
 }
+
+/** 누가 준 물건인지까지. 부모에게 물려받은 것은 처음 준 사람의 이름이 남는다 */
+const keepsakeText = (r) => ({ name, from }) => (from === r.id ? name : `${name}(${kinWord(village, r, village.residents[from]) ?? ''} ${josa(village.residents[from].name, '이/가')} 산 것)`.replace('( ', '('));
 
 const KIN_ORDER = ['spouse', 'parent', 'child', 'sibling', 'grandparent', 'grandchild'];
 /** 가족: 살아 있는 사람은 눌러서 고를 수 있고, 떠난 사람도 흐리게 남는다 */
@@ -186,13 +191,16 @@ function showPeople() {
 }
 
 function showNews() {
-  const recent = village.events.slice(-8).reverse();
+  // 최근 소식 사이에서 큰일이 밀려나지 않게, 지난 두 달의 큰일을 네 개까지 남겨 둔다
+  const major = village.events.filter((e) => weight(e) > 1 && village.day - e.day < 60).slice(-4);
+  const rest = village.events.filter((e) => !major.includes(e)).slice(major.length - 8);
+  const recent = village.events.filter((e) => major.includes(e) || rest.includes(e)).reverse();
   $('news').replaceChildren(...(recent.length
     ? recent.map((e) => {
         const { year, month, date } = calendar(e.day);
         const old = year !== calendar(village.day).year;
         const who = [e.who, e.other].filter((id) => id !== null).map((id) => el('img', { src: portraits[id].src, alt: '' }));
-        return el('li', { className: e.kind }, el('time', { textContent: `${old ? `${year}년 ` : ''}${month}월 ${date}일` }), el('span', {}, ...who, e.text));
+        return el('li', { className: `${e.kind}${weight(e) > 1 ? ' major' : ''}` }, el('time', { textContent: `${old ? `${year}년 ` : ''}${month}월 ${date}일` }), el('span', {}, ...who, e.text));
       })
     : [el('li', { className: 'quiet', textContent: '아직 조용합니다.' })]));
 }
@@ -205,6 +213,7 @@ function showMarket() {
     const stock = village.market.stock[good];
     return el('div', {}, name, el('b', { textContent: stock ? `${price}냥` : '동남' }), el('small', { textContent: `${stock}개 남음` }), el('small', { textContent: trend }));
   }));
+  $('barn').textContent = `마을 곳간에 흉년을 대비한 곡식이 ${village.barn}개 있습니다.`;
 }
 
 /** 결말을 맞혀 보는 칸 */
@@ -240,7 +249,9 @@ function showQuestions() {
 }
 
 // 큰 소식은 지도 위에 잠깐 띄운다. 빠르게 흐를 때도 읽을 수 있게 한 번 띄우면 잠시 둔다
-const BIG = new Set(['friend', 'quarrel', 'feast', 'dream', 'debt', 'death', 'job', 'birth', 'wedding', 'grown', 'ill', 'family']);
+// 마을 전체나 한 사람의 일생이 걸린 일은 말다툼이나 빚보다 먼저 보여 준다
+const WEIGHT = { famine: 3, plague: 3, death: 3, birth: 2, wedding: 2, trader: 2, grown: 2, friend: 1, quarrel: 1, feast: 1, dream: 1, debt: 1, job: 1, ill: 1, family: 1 };
+const weight = (e) => (e.kind === 'trader' && e.who !== null ? 1 : WEIGHT[e.kind] ?? 0); // 누가 무엇을 샀는지는 작은 소식이다
 const TOAST_SECONDS = 3.5;
 let toastSeen = null;
 let toastUntil = 0;
@@ -248,10 +259,11 @@ function showToast(now) {
   const box = $('toast');
   if (now < toastUntil) return;
   const at = village.events.indexOf(toastSeen);
-  const fresh = village.events.slice(at + 1).filter((e) => BIG.has(e.kind));
-  // 밀린 소식이 많으면 가장 최근 것만 보여 준다
+  const fresh = village.events.slice(at + 1).filter((e) => weight(e) > 0);
+  // 밀린 소식이 많으면 가장 큰 소식 가운데 최근 것만 보여 준다
   const result = results.shift();
-  const next = result ?? (speed === '1' ? fresh[0] : fresh.at(-1));
+  const top = Math.max(...fresh.map(weight));
+  const next = result ?? (speed === '1' ? fresh.find((e) => weight(e) === 3) ?? fresh[0] : fresh.findLast((e) => weight(e) === top));
   if (!next) {
     box.hidden = true;
     return;
@@ -264,8 +276,25 @@ function showToast(now) {
   box.hidden = false;
 }
 
+/** 마을이 겪는 어려움을 날짜 옆에 늘 보여 준다 */
+function troubleText() {
+  const t = trouble(village);
+  if (!t) return '';
+  if (t.kind === 'plague') return `돌림병, ${village.residents.filter((r) => r.alive && r.ill?.plague).length}명 앓는 중`;
+  if (village.day < t.start) return '흉년이 다가옴';
+  return village.day < t.until ? `흉년 ${village.day - t.start + 1}일째` : '흉년에서 회복 중';
+}
+function showTrouble() {
+  const text = troubleText();
+  const box = $('trouble');
+  if (box.textContent === text) return;
+  box.textContent = text;
+  box.hidden = !text;
+}
+
 function showText() {
   $('when').textContent = `${dateText(village.day)} ${clockText(village.hour)}`;
+  showTrouble();
   refreshPortraits();
   showResident();
   showPeople();
@@ -290,6 +319,7 @@ const isFeasting = () => village.feast?.day === village.day && village.residents
 /** 새 소식마다 그 사람 곁에 연출을 띄운다 */
 function celebrate(e) {
   if (e.who === null || !village.residents[e.who]) return;
+  if (e.kind === 'trader' && e.other !== null) effects.hearts(centerOf(e.other).x, centerOf(e.other).y - 12);
   const a = centerOf(e.who);
   const b = e.other === null ? null : centerOf(e.other);
   if (e.kind === 'dream') effects.confetti(a.x, a.y - 8);
@@ -315,9 +345,11 @@ function direct(now) {
   if (!auto || following || speed !== '1' || (shot && now < shot.until)) return;
   const acting = (kind) => village.residents.find((r) => r.alive && r.task.kind === kind);
   const talk = acting('quarrel') ?? acting('makeup');
-  const news = events.find((e) => ['dream', 'debt', 'friend', 'job', 'birth', 'grown'].includes(e.kind) && e.who !== null);
+  const news = events.find((e) => ['dream', 'debt', 'friend', 'job', 'birth', 'grown', 'plague', 'trader'].includes(e.kind) && e.who !== null);
   if (talk) shot = { ids: [talk.id, talk.task.with], until: now + SCENE_SECONDS * 1000 };
   else if (scene.weddingTime()) shot = { ids: [...village.wedding.pair], until: now + SCENE_SECONDS * 1000 };
+  else if (events.some((e) => e.kind === 'trader' && e.who === null) && scene.wagonCenter(0)) shot = { ids: [], wagon: true, until: now + SCENE_SECONDS * 1000 };
+  else if (events.some((e) => e.kind === 'famine')) shot = { ids: [], at: { x: (FIELD.x + FIELD.w / 2) * TILE, y: (FIELD.y + 1.6) * TILE, zoom: 1.6 }, until: now + SCENE_SECONDS * 1000 };
   else if (isFeasting()) shot = { ids: [], until: now + SCENE_SECONDS * 1000 };
   // 멀리 떨어진 두 사람을 한 화면에 담으면 아무도 보이지 않으니, 그때는 소식의 주인공만 본다
   else if (news) {
@@ -333,6 +365,11 @@ function aim(now) {
   // 멈춘 동안에는 보던 장면을 붙들어 두고, 끝난 장면은 바로 잊는다. 나중에 멈췄을 때 되돌아가지 않게
   if (shot && speed !== '0' && (speed !== '1' || now >= shot.until)) shot = null;
   if (!auto || !shot) return null;
+  if (shot.at) return shot.at;
+  if (shot.wagon) {
+    const at = scene.wagonCenter(progress);
+    return at && { ...at, zoom: SCENE_ZOOM };
+  }
   if (!shot.ids.length) return { x: (PLAZA.x + PLAZA.w / 2) * TILE, y: (PLAZA.y + 2.4) * TILE, zoom: 1.75 };
   return { ...pointOf(shot.ids), zoom: SCENE_ZOOM };
 }
@@ -546,6 +583,13 @@ canvas.addEventListener('click', (event) => {
   const perPixel = view.w / box.width;
   const [x, y] = [view.x + (event.clientX - box.left) * perPixel, view.y + (event.clientY - box.top) * perPixel];
   const hit = scene.pick(x, y, progress, 26 * perPixel, selected);
+  const wagon = hit ? null : scene.wagonCenter(progress);
+  if (wagon && Math.hypot(wagon.x - x, wagon.y - y) <= Math.max(24, 20 * perPixel)) {
+    const { trader } = village;
+    answer = { x: wagon.x, y: wagon.y - 8, say: !trader ? '다음에 또 올게요!' : trader.left ? `${trader.keepsake} 보고 가세요!` : '오늘 것은 다 팔렸어요!', until: performance.now() + 1800 };
+    dirty = true;
+    return;
+  }
   const animal = hit ? null : critters.pick(x, y, clock, 20 * perPixel, darkness(village.hour + progress) > 0.6);
   if (animal) {
     answer = { ...animal, until: performance.now() + 1500 };

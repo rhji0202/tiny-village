@@ -20,8 +20,8 @@ before(async () => {
   results.sort((a, b) => a.seed - b.seed);
 });
 after(() => {
-  console.log('시드  주민(최소~최대, 100년 뒤)  아이  세대  태어난 아기  아기가 없던 가장 긴 기간(년)  이웃 마을에서 온 사람  못 먹거나 못 잔 날  초');
-  for (const r of results) console.log([r.seed, `${r.fewest}~${r.most}, ${r.now}`, r.kids, r.generations, r.births, r.gap.toFixed(1), r.arrivals, r.missed.length, r.seconds.toFixed(0)].join('\t'));
+  console.log('시드  주민(최소~최대, 100년 뒤)  아이  세대  태어난 아기  아기가 없던 가장 긴 기간(년)  이웃 마을에서 온 사람  못 먹거나 못 잔 날  흉년  돌림병(떠난 사람)  초');
+  for (const r of results) console.log([r.seed, `${r.fewest}~${r.most}, ${r.now}`, r.kids, r.generations, r.births, r.gap.toFixed(1), r.arrivals, r.missed.length, r.trials.filter((t) => t.kind === 'famine').length, `${r.trials.filter((t) => t.kind === 'plague').length}(${r.trials.reduce((sum, t) => sum + t.dead, 0)})`, r.seconds.toFixed(0)].join('\t'));
   for (const r of results) for (const m of r.missed) console.log(`시드 ${r.seed}, ${m}`);
 });
 const every = (check) => {
@@ -36,6 +36,11 @@ test('처음 살던 사람이 모두 떠난 뒤에도 마을은 이어진다: 4�
   assert.equal(r.founders, 0, `${seed}: 처음 주민이 아직 살아 있다`);
   assert.ok(r.generations >= 4, `${seed}: ${r.generations}세대`);
   assert.ok(r.gap < 19, `${seed}: ${r.gap.toFixed(1)}년 동안 아기가 없었다`);
+}));
+test('흉년과 돌림병을 여러 번 겪고, 그때마다 두 달 안에 회복한다', () => every((r, seed) => {
+  for (const kind of ['famine', 'plague']) assert.ok(r.trials.filter((t) => t.kind === kind).length >= 8, `${seed}: ${kind}`);
+  // 마지막 것은 100년이 끝날 때 아직 겪는 중일 수 있다
+  for (const t of r.trials.slice(0, -1)) assert.ok(t.late !== null && t.late <= 60, `${seed}: ${JSON.stringify(t)}`);
 }));
 test('먹지 못하거나 자지 못한 날은 드물고, 모두 이유가 남는다', () => every((r, seed) => {
   assert.ok(r.missed.every((m) => /: ./.test(m)), seed);

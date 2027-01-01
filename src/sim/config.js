@@ -144,7 +144,8 @@ export const DEFAULT_CONFIG = {
   fadeEvery: 3, // 며칠에 1씩 옅어진다
 
   // 빌린 돈
-  lendMoney: 260, // 이보다 많이 가진 사람만 빌려준다
+  proudTrust: 3, // 자존심 센 사람은 이만큼은 가까운 사이에만 손을 벌린다
+  lendMoney: 230, // 이보다 많이 가진 사람만 빌려준다
   lendTrust: 2, // 사이가 나쁘지만 않으면 빌려준다
   lendTrustWarm: 0,
   lendTens: [5, 9], // 10냥 단위
@@ -229,6 +230,45 @@ export const DEFAULT_CONFIG = {
   aidWarmth: 8,
   supportNews: 360, // 같은 사람을 돕는 소식은 이만큼 지나야 다시 전한다
 
+  // 흉년과 돌림병. 첫 어려움은 첫해에 오고, 그 뒤로는 몇 년에 한 번씩 온다
+  firstTrouble: [18, 45],
+  secondTrouble: [400, 1100],
+  troubleGap: [1000, 2800],
+  famineNotice: 5, // 며칠 전부터 이삭이 시드는가
+  famineDays: [30, 50],
+  famineHarvest: 40, // 흉년에 거두는 양 (평소의 %)
+  famineExtraHours: 2, // 농부는 한 줌이라도 더 거두려고 더 일한다
+  recoveredPrice: 1.3, // 곡식과 음식 값이 기준가의 이 배수 아래로 내려오면 회복한 것으로 본다
+  famineGuess: 28, // 곡식값이 이만큼 오를지 맞혀 본다. 흉년의 절반쯤이 여기에 닿는다
+  plagueGuess: 0.6, // 주민의 이 비율에게 번질지 맞혀 본다
+  barn: { start: 60, cap: 120 }, // 흉년에 대비해 마을이 함께 모아 두는 곡식
+  barnFrom: 6, // 곡식을 이만큼 가진 농부가 아침마다 하나씩 곳간에 넣는다
+  barnMoney: 2, // 집에 음식 이만큼을 살 돈도 없을 때 곳간에서 얻는다
+  plagueFirst: 2, // 처음 앓아눕는 사람 수
+  plagueIllDays: [4, 7],
+  plagueAtHome: 14, // 한집에 앓는 사람이 있을 때 하루에 옮을 확률(%)
+  plagueByTalk: 14, // 앓는 사람과 만났을 때
+  plagueByAir: 0.7, // 마을에 앓는 사람이 한 명 있을 때마다
+  nurseFoe: 30, // 앙숙이 먼저 찾아올 확률(%)
+
+  // 떠돌이 상인
+  firstTrader: [3, 5],
+  traderGap: [22, 40],
+  traderStays: 1, // 하룻밤 묵고 떠난다
+  traderCloses: 18,
+  traderCart: 60, // 모자란 물건을 이만큼 싣고 온다
+  traderSells: 0.8, // 시장에 이 비율보다 적게 남은 물건만 판다
+  traderLeaves: 0.45, // 마을에서 사 갈 때 이 비율은 남겨 둔다
+  keepsakes: ['꽃신', '바람개비', '비단 댕기', '옥가락지', '나무 피리', '그림책', '놋숟가락', '조각보'],
+  keepsakePrice: [30, 70],
+  keepsakeCount: 3,
+  keepsakeSpare: 200, // 사고도 이만큼은 남아야 산다
+  keepsakeChance: 45,
+  keepsakeLimit: 4,
+  herbPrice: 20,
+  giftWarmth: 14,
+
+  quarrelNews: 120, // 같은 두 사람의 말다툼은 이만큼 지나야 다시 소식이 된다
   newsHour: 9, // 빚을 갚고 잔치를 알리는 시각
   maxEvents: 120,
 

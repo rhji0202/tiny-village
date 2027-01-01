@@ -3,12 +3,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { HOURS_PER_YEAR } from '../src/sim/config.js';
 import { openQuestions } from '../src/sim/questions.js';
+import { sellPrice } from '../src/sim/market.js';
 import { createVillage, step } from '../src/sim/village.js';
 import { betOn, createGuesses } from '../src/ui/guesses.js';
 
 test('결말 맞히기는 마을 소식과 똑같이 채점한다', () => {
   const answers = {};
-  for (let seed = 1; seed <= 12; seed++) {
+  for (let seed = 1; seed <= 24; seed++) {
     const v = createVillage(seed);
     const guesses = createGuesses();
     const asked = new Set();
@@ -28,11 +29,21 @@ test('결말 맞히기는 마을 소식과 똑같이 채점한다', () => {
         const now = v.events.filter((e) => e.day === v.day && e.hour === v.hour).map((e) => e.text);
         const [yes, no] = {
           job: [/되었습니다|직접 요리하기로/, /접었습니다|계속하기로/],
+          famine: [null, /이겨 냈습니다/],
+          plague: [/옮아 앓아누웠습니다/, /돌림병이 물러갔습니다/],
           debt: [/갚았습니다/, /갚지 못했습니다|받지 않기로/],
         }[kind] ?? [];
         answers[`${kind} ${done.right}`] = (answers[`${kind} ${done.right}`] ?? 0) + 1;
         if (kind === 'feast') {
           assert.equal(present.has(foe), done.right, `시드 ${seed}, ${v.day}일 ${foe}`);
+          continue;
+        }
+        // 흉년과 돌림병은 마을 전체의 일이라 물어본 사람의 이름이 아니라 소식과 그때의 값, 앓은 사람 수를 견준다
+        if (kind === 'famine' || kind === 'plague') {
+          const t = v.trials.at(-1);
+          const reached = kind === 'famine' ? sellPrice(v, 'grain') >= v.config.famineGuess : t.sick.length >= t.folk * v.config.plagueGuess;
+          assert.equal(reached, done.right, `시드 ${seed}, ${v.day}일 ${kind}`);
+          if (kind === 'plague' || !done.right) assert.ok(now.some((text) => (done.right ? yes : no).test(text)), `시드 ${seed}, ${v.day}일 ${kind}: ${now.join(' / ')}`);
           continue;
         }
         // 두 번째로 늦은 빚은 소식 없이 미뤄진다
@@ -41,7 +52,7 @@ test('결말 맞히기는 마을 소식과 똑같이 채점한다', () => {
       }
     }
   }
-  for (const kind of ['job', 'debt', 'feast']) for (const right of [true, false]) assert.ok(answers[`${kind} ${right}`] > 0, `${kind} ${right}인 결말을 보지 못했다`);
+  for (const kind of ['job', 'debt', 'feast', 'famine', 'plague']) for (const right of [true, false]) assert.ok(answers[`${kind} ${right}`] > 0, `${kind} ${right}인 결말을 보지 못했다`);
 });
 
 test('돈을 빌린 둘이 부부가 되어 빚이 없어지면 맞고 틀림을 가리지 않는다', () => {

@@ -3,7 +3,7 @@
 import { GOODS, JOBS, josa } from './words.js';
 import { HOURS_PER_DAY } from './config.js';
 import { buyPrice, canBuy, sellPrice } from './market.js';
-import { atFeast, canFeast } from './story.js';
+import { atFeast, avoidsFeast, canFeast } from './story.js';
 
 const PLACE = { home: '집에', market: '시장에', field: '밭에', forest: '숲에', kitchen: '부엌에' };
 
@@ -118,6 +118,11 @@ export function decide(v, r) {
   }
   if (r.fatigue >= c.fatigueExhausted) return sleepOrGoHome(r, '너무 지쳐서');
   if (night && r.fatigue >= c.fatigueToSleep) return sleepOrGoHome(r, sleepWhy(r, hour));
+
+  if (avoidsFeast(v, r)) {
+    const why = `앙숙 ${v.residents[v.feast.host].name}의 잔치에 가기 싫어서`;
+    return at(r, 'home', why, task('rest', why, '집에서 쉬는 중'));
+  }
 
   const selling = wantsToSell(v, r);
   const sellWhy = () => {

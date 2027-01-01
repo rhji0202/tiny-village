@@ -55,7 +55,7 @@ export function createScene(village) {
   }
   reserveSeats();
 
-  const partyDay = () => village.feast?.day === village.day && village.hour >= village.config.newsHour && village.residents[village.feast.host].alive;
+  const partyDay = () => village.feast?.day === village.day && village.hour >= village.config.newsHour;
   const partyTime = () => partyDay() && village.hour >= village.config.feastStart;
 
   /** 장터에서 이야기하는 짝마다 서로 다른 자리를 준다 */

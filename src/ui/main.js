@@ -71,7 +71,7 @@ function showResident() {
     parts.push(el('dl', {}, meter('배고픔', r.hunger, village.config.hungerCritical), meter('피로', r.fatigue, village.config.fatigueExhausted - 10),
       fact('가진 돈', `${r.money}냥 (목표 ${r.comfort}냥)`), fact('가진 물건', store || '없음')));
     const [now, goal] = dreamProgress(village, r);
-    const dream = el('div', { className: 'dream' }, el('p', {}, el('b', { textContent: '꿈 ' }), dreamText(village, r)), el('div', { className: 'meter' }, el('i')), el('small', { textContent: `${now} / ${goal}${r.dreamsDone ? ` · 지금까지 이룬 꿈 ${r.dreamsDone}개` : ''}` }));
+    const dream = el('div', { className: 'dream' }, el('p', {}, el('b', { textContent: '꿈 ' }), dreamText(r)), el('div', { className: 'meter' }, el('i')), el('small', { textContent: `${now} / ${goal}${r.dreamsDone ? ` · 지금까지 이룬 꿈 ${r.dreamsDone}개` : ''}` }));
     dream.querySelector('i').style.width = `${(now / goal) * 100}%`;
     parts.push(dream);
     const known = [...friendsOf(village, r), ...foesOf(village, r)].sort((a, b) => bondOf(village, r.id, b.id).score - bondOf(village, r.id, a.id).score);
@@ -297,6 +297,7 @@ function frame(now) {
     textDue = false;
   }
   if (speed !== '0') showToast(now);
+  else if (now >= toastUntil) $('toast').hidden = true; // 멈춰 두고 볼 때 지도를 계속 가리지 않는다
   if (speed === '0' && !dirty) return;
   // 그리기가 벅찬 기기에서는 두 번에 한 번만 그린다
   skipped = paintCost > 12 && !skipped;

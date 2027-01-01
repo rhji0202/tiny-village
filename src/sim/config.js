@@ -102,6 +102,7 @@ export const DEFAULT_CONFIG = {
   // 성격과 꿈
   chattySociable: 25,
   dreams: { rich: 900, feast: 480, friends: 3, master: 100 }, // 돈(냥), 돈(냥), 친구 수, 날수
+  dreamSteps: { rich: 250, friends: 1 }, // 한 번 이룬 꿈을 다시 꾸면 이만큼 더 크게 꾼다
   dreamNear: 0.66, // 이만큼 왔으면 이룰지 궁금해진다
 
   // 사이 (-100~100). 가까워질 때와 멀어질 때의 문턱을 달리해 하루걸러 뒤집히지 않게 한다
@@ -140,11 +141,16 @@ export const DEFAULT_CONFIG = {
   repayLate: 3,
   brokenPromise: 20,
 
+  // 밥 나누기: 이 시각에, 살 길 없이 배고픈 이웃이 있으면 음식이 넉넉한 사람이 한 끼를 준다
+  shareHours: [9, 18],
+  shareFrom: 3,
+  shareWarmth: 12,
+
   // 잔치
   feastNotice: 3, // 며칠 전에 알리는가
   feastStart: 17,
   feastEnd: 19,
-  feastSpare: 1.3, // 먹는 동안 값이 오를 것을 감안한 여유
+  feastSpare: 1.2, // 아침에 셈한 음식값보다 이만큼은 더 있어야 잔치를 연다
   feastGap: 12, // 잔치가 끝나고 다음 잔치를 알릴 때까지
   feastRetry: 5,
   feastWarmth: 6,

@@ -5,7 +5,7 @@ import { chance, randInt, shuffled } from './rng.js';
 import { buyOne, buyPrice, canBuy, sellOne, sellPrice } from './market.js';
 import { bestJob, decide, expectedIncome, isPoor, isResting, mealsToKeep, wantsToSell } from './decide.js';
 import { GOODS, JOBS, NAMES, josa } from './words.js';
-import { eatAtFeast, giveNature, log, morning, pairUp, startBonds, watchFeast } from './story.js';
+import { eatAtFeast, giveNature, log, morning, pairUp, shareMeals, startBonds, watchFeast } from './story.js';
 
 export function createVillage(seed = 1, overrides = {}) {
   if (!Number.isSafeInteger(seed)) throw new TypeError(`시드는 정수여야 합니다: ${seed}`);
@@ -67,7 +67,9 @@ export function createVillage(seed = 1, overrides = {}) {
       master: null, // 명인이 된 직업
       nature: null,
       dream: null,
+      dreamGoal: 0,
       dreamsDone: 0,
+      dreamed: {}, // 꿈마다 이룬 횟수
       restedOn: 0,
       mulling: null, // { job, until } 전직을 고민하는 중
       broke: false,
@@ -120,6 +122,7 @@ export function step(v) {
   }
   for (const r of order) if (r.alive && v.hour === r.wake) wakeUp(v, r);
   if (v.hour === v.config.newsHour) morning(v);
+  if (v.config.shareHours.includes(v.hour)) shareMeals(v);
   watchMarket(v);
   watchFeast(v);
   assignAll(v, order.filter((r) => r.alive));
@@ -208,6 +211,8 @@ function die(v, r) {
   v.market.money += r.money; // 남긴 돈은 시장 금고로 간다. 사라지지 않는다.
   log(v, 'death', `${josa(r.name, '이/가')} 굶주림 끝에 세상을 떠났습니다. 남긴 돈 ${r.money}냥은 시장 금고로 갔습니다.`, r.id);
   r.money = 0;
+  v.debts = v.debts.filter((d) => d.from !== r.id && d.to !== r.id);
+  if (v.feast?.host === r.id) v.feast = null;
 }
 
 function planDay(v, r) {

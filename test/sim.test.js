@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { createVillage, explain, run, step, totalMoney } from '../src/sim/village.js';
 import { decide } from '../src/sim/decide.js';
-import { bondOf } from '../src/sim/bonds.js';
+import { bondOf, friendsOf } from '../src/sim/bonds.js';
 import { openQuestions } from '../src/sim/story.js';
 import { DEFAULT_CONFIG, HOURS_PER_YEAR } from '../src/sim/config.js';
 import { buyOne, buyPrice, priceAt, sellOne, sellPrice } from '../src/sim/market.js';
@@ -134,6 +134,7 @@ const TRUE_WHEN = [
   [/^사람들 얼굴이 보고 싶어서/, (v, r) => r.outing],
   [/^잔치를 여는 날이라서/, (v, r) => v.feast.host === r.id && v.feast.day === v.day],
   [/^(.+)의 잔치에 초대받아서/, (v, r, m) => v.residents[v.feast.host].name === m[1] && v.feast.day === v.day && !v.feast.skip.includes(r.id)],
+  [/^앙숙 (.+)의 잔치에 가기 싫어서/, (v, r, m) => v.residents[v.feast.host].name === m[1] && v.feast.day === v.day && bondOf(v, r.id, v.feast.host).score < 0],
   [/^빌려준 돈을 아직 못 받아서/, (v, r) => v.debts.some((d) => d.from === r.id && d.to === r.task.with && d.late > 0)],
   [/^빌린 돈을 재촉받아서/, (v, r) => v.debts.some((d) => d.to === r.id && d.from === r.task.with && d.late > 0)],
   [/^지난 일이 아직 풀리지 않아서/, (v, r) => bondOf(v, r.id, r.task.with).stage === 'foe'],
@@ -293,6 +294,50 @@ test('마을마다 친구, 다툼, 빚, 잔치, 이룬 꿈이 생기고 직업�
   assert.ok(changes / SEEDS.length < 40, `한 해 평균 ${changes / SEEDS.length}번 직업을 바꾼다`);
 });
 
+test('같은 일을 두 번 명인으로 이루지 않고, 이미 이룬 꿈을 꾸지 않는다', () => {
+  for (const seed of SEEDS.slice(0, 15)) {
+    const v = createVillage(seed);
+    const was = v.residents.map((r) => r.dreamsDone);
+    const masters = new Set();
+    const events = historyOf(v, HOURS_PER_YEAR, () => v.residents.forEach((r, i) => {
+      if (r.dreamsDone === was[i]) return;
+      was[i] = r.dreamsDone;
+      const now = { rich: r.money, friends: friendsOf(v, r).length, master: r.jobDays }[r.dream] ?? 0;
+      assert.ok(now < r.dreamGoal, `시드 ${seed}, ${v.day}일 ${r.name}: ${r.dream} 꿈은 이미 이룬 것이다`);
+    }));
+    for (const e of events.filter((one) => /명인이 되었/.test(one.text))) {
+      const key = e.text.replace(/\d+일/, '');
+      assert.ok(!masters.has(key) || v.residents[e.who].dreamed.master > 1, e.text);
+      masters.add(key);
+    }
+  }
+});
+
+test('잔치 이야기는 사실이다: 안 왔다는 앙숙은 장터에 없었고, 먹는다는 사람은 정말 먹는다', () => {
+  let absent = 0;
+  for (const seed of SEEDS) {
+    const v = createVillage(seed);
+    let present = new Set();
+    let eating = [];
+    historyOf(v, HOURS_PER_YEAR / 2, () => {
+      if (v.hour === 17) present = new Set();
+      if (v.hour === 17 || v.hour === 18) for (const r of v.residents) if (r.place === 'market') present.add(r.name);
+      for (const [id, meals] of eating) assert.ok(v.residents[id].ateToday > meals, `시드 ${seed}, ${v.day}일: 먹는다고 했지만 먹지 못했다`);
+      eating = v.residents.filter((r) => r.task.kind === 'feast').map((r) => [r.id, r.ateToday]);
+      for (const r of v.residents) {
+        if (/잔치 음식|배가 터질/.test(r.task.say ?? '')) assert.ok(v.feast.ate.includes(r.id), `시드 ${seed}, ${v.day}일 ${r.name}: 먹지도 않고 ${r.task.say}`);
+      }
+      for (const e of v.events.slice(-4)) {
+        const m = e.day === v.day && e.hour === v.hour && e.text.match(/앙숙인 (.+)[은는] 끝내/);
+        if (!m) continue;
+        absent++;
+        assert.ok(!present.has(m[1]), `시드 ${seed}, ${v.day}일: ${e.text}`);
+      }
+    });
+  }
+  assert.ok(absent > 3, `${absent}번만 확인했다`);
+});
+
 test('첫 엿새 동안에도 시드 30개 모두 결말이 궁금한 일이 있다', () => {
   for (const seed of SEEDS) {
     const v = createVillage(seed);
@@ -320,6 +365,20 @@ test('빌린 돈은 약속한 날 정확히 그만큼 돌아가고, 못 갚으�
     assert.equal(to.money, paid ? money - 70 : money);
     assert.equal(v.debts.length, paid ? 0 : 1);
     assert.equal(bondOf(v, 0, 1).score > score, paid);
+  }
+});
+
+test('먹을 길 없는 이웃에게는 음식이 넉넉한 사람이 제 몫에서 한 끼를 나눈다', () => {
+  for (const stage of ['plain', 'foe']) {
+    const v = createVillage(1);
+    for (const r of v.residents) Object.assign(r, { task: { kind: 'sleep' }, place: 'home', fatigue: 90, hunger: 10, goods: { grain: 0, wood: 0, food: 0 } });
+    const [giver, poor] = v.residents;
+    giver.goods.food = 5;
+    Object.assign(poor, { money: 0, hunger: 70 });
+    Object.assign(bondOf(v, 0, 1), { stage, score: stage === 'foe' ? -80 : 0 });
+    v.hour = v.config.shareHours[1] - 1;
+    step(v);
+    assert.deepEqual([giver.goods.food, poor.goods.food], stage === 'foe' ? [5, 0] : [4, 1]);
   }
 });
 

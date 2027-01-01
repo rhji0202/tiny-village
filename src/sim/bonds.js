@@ -21,11 +21,11 @@ export const foesOf = (v, r) => withStage(v, r, (b) => b.stage === 'foe');
 
 /** 꿈마다 얼마나 왔는지: [지금, 목표] */
 export function dreamProgress(v, r) {
-  const goal = v.config.dreams[r.dream];
+  const goal = r.dreamGoal;
   const now = { rich: r.money, feast: r.money, friends: friendsOf(v, r).length, master: r.jobDays }[r.dream];
   return [Math.min(now, goal), goal];
 }
-export const dreamText = (v, r) => {
-  const goal = v.config.dreams[r.dream];
+export const dreamText = (r) => {
+  const goal = r.dreamGoal;
   return { rich: `${goal}냥을 모아 큰 부자 되기`, feast: `${goal}냥을 모아 잔치 열기`, friends: `친구 ${goal}명 사귀기`, master: `한 가지 일을 ${goal}일 이어 명인 되기` }[r.dream];
 };

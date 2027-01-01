@@ -1,6 +1,6 @@
 // 주민 사이에 생기는 일: 이야기, 다툼, 화해, 빌린 돈, 꿈, 잔치.
 // 까닭 없는 다툼은 없다. 다툼은 모두 그때의 돈, 직업, 지난 일에서 나온다.
-import { buyOne, buyPrice, canBuy } from './market.js';
+import { buyOne, buyPrice, priceAt } from './market.js';
 import { chance, nextRandom, randInt } from './rng.js';
 import { bondOf, dreamProgress, foesOf, isFriend, NATURES, setBond } from './bonds.js';
 import { GOODS, JOBS, josa } from './words.js';
@@ -21,7 +21,6 @@ export function giveNature(v, r) {
   if (r.nature === 'chatty') r.sociable += c.chattySociable;
   if (r.nature === 'diligent') r.workHours += 1;
   if (r.nature === 'easy') r.workHours -= 1;
-  newDream(v, r);
 }
 
 /** 마을은 첫날부터 사연이 있다. 오랜 친구 한 쌍과 앙숙 한 쌍을 두고 시작한다 */
@@ -29,7 +28,13 @@ export function startBonds(v) {
   const c = v.config;
   const n = v.residents.length;
   for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) setBond(v, a, b, { score: randInt(v, c.startBond), stage: 'plain', since: 1, met: 0, madeUp: 0 });
-  if (n < 4) return;
+  if (n >= 4) oldStories(v);
+  for (const r of v.residents) newDream(v, r);
+}
+
+function oldStories(v) {
+  const c = v.config;
+  const n = v.residents.length;
   const first = randInt(v, [0, n - 1]);
   const pick = (i) => v.residents[(first + i) % n];
   for (const [i, j, score, stage] of [[0, 1, c.oldFriends, 'friend'], [2, 3, c.oldFoes, 'foe']]) {
@@ -62,7 +67,9 @@ function shift(v, a, b, by) {
   if (bond.stage === 'foe') log(v, 'quarrel', `${pair} 앙숙이 되었습니다.`, a.id, b.id);
   else if (bond.stage === 'best') log(v, 'friend', `${pair} 둘도 없는 단짝이 되었습니다.`, a.id, b.id);
   else if (bond.stage === 'friend' && was !== 'best') log(v, 'friend', `${pair} 친구가 되었습니다.`, a.id, b.id);
-  else if (was === 'friend') log(v, 'quarrel', `친구였던 ${pair} 서먹해졌습니다.`, a.id, b.id);
+  else if (was === 'foe') log(v, 'friend', `앙숙이던 ${josa(a.name, '과/와')} ${b.name}의 미움이 옅어졌습니다.`, a.id, b.id);
+  else if (bond.stage === 'friend') log(v, 'quarrel', `단짝이던 ${josa(a.name, '과/와')} ${b.name}의 사이가 예전 같지 않습니다.`, a.id, b.id);
+  else if (isFriend({ stage: was })) log(v, 'quarrel', `친구였던 ${pair} 서먹해졌습니다.`, a.id, b.id);
 }
 
 const debtBetween = (v, a, b) => v.debts.find((d) => (d.from === a.id && d.to === b.id) || (d.from === b.id && d.to === a.id));
@@ -92,8 +99,8 @@ function grievance(v, a, b) {
 /** 이야깃거리. 그때 마을에서 정말 일어나는 일만 말한다 */
 function smallTalk(v, a, b) {
   const lines = [];
-  if (v.feast && v.feast.day > v.day) lines.push([`${v.residents[v.feast.host].name}네 잔치 들었어?`, '벌써 배고프다!']);
-  if (v.feast?.day === v.day) lines.push(['잔치 음식 최고야!', '한 그릇 더!'], ['이런 날이 또 올까?', '자주 모이자!'], ['배가 터질 것 같아', '나도 그래!']);
+  if (v.feast && v.feast.day > v.day) lines.push([`${josa(v.residents[v.feast.host].name, '이네/네')} 잔치 들었어?`, '벌써 배고프다!']);
+  if (v.feast?.ate.includes(a.id) && v.feast.ate.includes(b.id)) lines.push(['잔치 음식 최고야!', '한 그릇 더!'], ['이런 날이 또 올까?', '자주 모이자!'], ['배가 터질 것 같아', '나도 그래!']);
   for (const [good, name] of Object.entries(GOODS)) {
     if (v.market.mood[good] === 'high') lines.push([`${name}값이 너무 올랐어`, '그러게 말이야']);
     if (v.market.mood[good] === 'low') lines.push([`${name}값이 뚝 떨어졌네`, '큰일이야']);
@@ -110,7 +117,7 @@ function lend(v, a, b) {
   const c = v.config;
   const [rich, poor] = a.money > b.money ? [a, b] : [b, a];
   const trust = bondOf(v, a.id, b.id).score >= (rich.nature === 'warm' ? c.lendTrustWarm : c.lendTrust);
-  if (!trust || poor.nature === 'proud' || poor.money >= c.poorMoney || rich.money < c.lendMoney || v.debts.some((d) => d.to === poor.id)) return null;
+  if (!trust || poor.nature === 'proud' || poor.money >= c.poorMoney || rich.money < c.lendMoney || v.feast?.host === rich.id || v.debts.some((d) => d.to === poor.id)) return null;
   const amount = randInt(v, c.lendTens) * 10;
   rich.money -= amount;
   poor.money += amount;
@@ -176,14 +183,47 @@ export function pairUp(v, people) {
   }
 }
 
+// ---------- 밥 나누기 ----------
+
+/** 음식도 음식 살 돈도 없이 배고픈 사람에게, 가장 가까운 이웃이 제 몫에서 한 끼를 준다. 앙숙은 모른 척한다 */
+export function shareMeals(v) {
+  const c = v.config;
+  for (const r of alive(v)) {
+    if (r.goods.food > 0 || r.hunger < c.hungerShop || r.money >= buyPrice(v, 'food')) continue;
+    const giver = alive(v)
+      .filter((o) => o.id !== r.id && o.goods.food >= c.shareFrom && bondOf(v, r.id, o.id).stage !== 'foe')
+      .reduce((a, b) => (a && bondOf(v, r.id, a.id).score >= bondOf(v, r.id, b.id).score ? a : b), null);
+    if (!giver) continue;
+    giver.goods.food--;
+    r.goods.food++;
+    log(v, 'friend', `${josa(giver.name, '이/가')} 배고픈 ${r.name}에게 밥 한 끼를 나눠 주었습니다.`, giver.id, r.id);
+    shift(v, giver, r, c.shareWarmth);
+  }
+}
+
 // ---------- 꿈 ----------
 
+/** 아직 이루지 못한 꿈 가운데 하나를 고른다. 이미 이룬 것이나 다름없는 꿈은 꾸지 않는다 */
 function newDream(v, r) {
-  const options = Object.keys(v.config.dreams).filter((d) => d !== r.dream);
-  r.dream = options[randInt(v, [0, options.length - 1])];
+  const { dreams, dreamSteps } = v.config;
+  const goalOf = (dream) => dreams[dream] + (dreamSteps[dream] ?? 0) * (r.dreamed[dream] ?? 0);
+  const options = Object.keys(dreams).filter((dream) => {
+    if (dream === 'feast') return r.dream !== 'feast'; // 잔치는 돈이 있어도 치러야 이룬다
+    if (dream === 'master' && r.master === r.job) return false;
+    if (dream === 'friends' && goalOf(dream) >= v.config.population) return false;
+    const [now, goal] = dreamProgress(v, { ...r, dream, dreamGoal: goalOf(dream) });
+    return now < goal;
+  });
+  r.dream = options.length ? options[randInt(v, [0, options.length - 1])] : 'feast';
+  r.dreamGoal = goalOf(r.dream);
   // 돈이 드는 꿈을 꾸면 그만큼 모을 때까지 일한다
-  const need = { rich: v.config.dreams.rich, feast: v.config.dreams.feast }[r.dream] ?? 0;
-  r.comfort = Math.max(r.thrift, need);
+  r.comfort = Math.max(r.thrift, r.dream === 'rich' || r.dream === 'feast' ? r.dreamGoal : 0);
+}
+
+function fulfil(v, r) {
+  r.dreamsDone++;
+  r.dreamed[r.dream] = (r.dreamed[r.dream] ?? 0) + 1;
+  newDream(v, r);
 }
 
 function checkDream(v, r) {
@@ -203,19 +243,35 @@ function checkDream(v, r) {
   }[r.dream];
   log(v, 'dream', made, r.id);
   if (r.dream === 'master') r.master = r.job;
-  r.dreamsDone++;
-  newDream(v, r);
+  fulfil(v, r);
 }
 
 // ---------- 잔치 ----------
 
-const feastCost = (v) => buyPrice(v, 'food') * alive(v).length * v.config.feastSpare;
+/** 지금 시장에서 음식 n개를 사는 값. 살수록 값이 오른다 */
+function foodBill(v, n) {
+  const { food } = v.market.stock;
+  if (food < n) return Infinity;
+  let sum = 0;
+  for (let i = 1; i <= n; i++) sum += priceAt(v.config, 'food', food - i);
+  return sum;
+}
+
+const feastHours = (v) => v.feast?.day === v.day && v.hour >= v.config.feastStart - 1 && v.hour < v.config.feastEnd;
 
 /** 이 사람이 지금 잔치에 있어야 하는지 */
 export const atFeast = (v, r) =>
-  v.feast?.day === v.day && v.hour >= v.config.feastStart - 1 && v.hour < v.config.feastEnd && !v.feast.skip.includes(r.id) && v.residents[v.feast.host].alive;
+  feastHours(v) && !v.feast.skip.includes(r.id);
+/** 앙숙의 잔치라 일부러 피하는지 */
+export const avoidsFeast = (v, r) => feastHours(v) && v.feast.skip.includes(r.id);
 
-export const canFeast = (v, r) => v.hour >= v.config.feastStart && !v.feast.ate.includes(r.id) && canBuy(v, v.residents[v.feast.host], 'food');
+/** 아직 못 먹은 손님 모두의 몫을 살 수 있을 때만 상을 낸다. 그래야 먹는다고 말한 사람은 정말 먹는다 */
+export function canFeast(v, r) {
+  const { ate, skip, host } = v.feast;
+  if (v.hour < v.config.feastStart || ate.includes(r.id)) return false;
+  const left = alive(v).filter((o) => !ate.includes(o.id) && !skip.includes(o.id)).length;
+  return v.residents[host].money >= foodBill(v, left);
+}
 
 /** 한 그릇을 먹는다. 값은 잔치를 연 사람이 시장에 낸다 */
 export function eatAtFeast(v, r) {
@@ -228,13 +284,9 @@ export function eatAtFeast(v, r) {
 
 function feastMorning(v) {
   const host = v.residents[v.feast.host];
-  if (!host.alive) {
-    v.feast = null;
-    return;
-  }
   if (v.feast.day !== v.day) return;
-  if (host.money < feastCost(v)) {
-    log(v, 'feast', `${josa(host.name, '은/는')} 음식값이 모자라 오늘 잔치를 취소했습니다.`, host.id);
+  if (host.money < foodBill(v, alive(v).length) * v.config.feastSpare) {
+    log(v, 'feast', `${josa(host.name, '은/는')} 음식을 넉넉히 마련하지 못해 오늘 잔치를 취소했습니다.`, host.id);
     v.nextFeast = v.day + v.config.feastRetry;
     v.feast = null;
     return;
@@ -253,18 +305,18 @@ function feastOver(v) {
   const tail = absent.length ? ` 앙숙인 ${josa(absent[0].name, '은/는')} 끝내 오지 않았습니다.` : brave.length ? ` 앙숙인 ${brave[0].name}도 왔습니다.` : '';
   v.feast = null;
   v.nextFeast = v.day + c.feastGap;
-  if (!host.alive) return;
   log(v, 'feast', came.length ? `${host.name}의 잔치에 손님 ${came.length}명이 모였습니다.${tail}` : `${host.name}의 잔치에 아무도 오지 않았습니다.${tail}`, id);
   for (const r of came) if (r.alive) shift(v, host, r, c.feastWarmth);
   if (!came.length || host.dream !== 'feast') return;
   log(v, 'dream', `${josa(host.name, '이/가')} 잔치를 여는 꿈을 이뤘습니다.`, id);
-  host.dreamsDone++;
-  newDream(v, host);
+  fulfil(v, host);
 }
 
 export function watchFeast(v) {
   if (!v.feast || v.feast.day !== v.day) return;
   if (v.hour >= v.config.feastStart && v.hour < v.config.feastEnd) {
+    // 피하려다 장터에서 마주친 앙숙은 그대로 눌러앉는다
+    v.feast.skip = v.feast.skip.filter((id) => v.residents[id].place !== 'market');
     for (const r of alive(v)) if (r.place === 'market' && atFeast(v, r) && !v.feast.guests.includes(r.id)) v.feast.guests.push(r.id);
   }
   if (v.hour === v.config.feastEnd) feastOver(v);
@@ -321,7 +373,7 @@ const inDays = (n) => (n <= 0 ? '오늘' : n === 1 ? '내일' : `${n}일 뒤`);
 export function openQuestions(v) {
   const out = [];
   const name = (id) => v.residents[id].name;
-  if (v.feast && v.residents[v.feast.host].alive) {
+  if (v.feast) {
     const host = v.residents[v.feast.host];
     const foe = foesOf(v, host)[0];
     const when = v.feast.day === v.day && v.hour >= v.config.feastStart ? '지금' : `${inDays(v.feast.day - v.day)} 저녁`;

@@ -200,11 +200,13 @@ test('큰 소식은 지도에 뜨고, 지금 궁금한 일을 누르면 그 사�
   assert.ok((await question.textContent()).includes(name));
   assert.match(await page.locator('#details').textContent(), /꿈/);
   assert.match(await page.locator('#details').textContent(), /친구|앙숙|단짝/);
-  // 아주 빨리 감아도 그 순간의 마을에 있는 소식만 뜬다
+  // 아주 빨리 감아도 소식은 계속 뜬다
   await speed(page, 'max');
   await page.waitForTimeout(4500);
-  await speed(page, 0);
   assert.ok(await toast.isVisible());
+  await speed(page, 0);
+  // 멈춰 두면 잠시 뒤 걷혀 지도를 가리지 않는다
+  await toast.waitFor({ state: 'hidden', timeout: 6000 });
   assert.deepEqual(problems, []);
   await page.close();
 });

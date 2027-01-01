@@ -85,7 +85,8 @@ export function step(v) {
   // 시장에 먼저 닿는 사람이 늘 같지 않도록 순서를 돌린다
   const living = v.residents.filter((r) => r.alive);
   const order = living.map((_, i) => living[(i + v.day + v.hour) % living.length]);
-  for (const r of order) finish(v, r);
+  // 상에 앉은 사람이 먼저다. 그 사이 식구가 장터에서 남은 곡식을 팔아 빈 그릇이 되지 않게
+  for (const eating of [true, false]) for (const r of order) if ((r.task.kind === 'eat') === eating) finish(v, r);
   for (const r of order) feel(v, r);
   v.hour++;
   if (v.hour === HOURS_PER_DAY) {
@@ -184,13 +185,22 @@ function buyInputs(v, r) {
   }
 }
 
+/** 배고픈 채로 못 먹고 있는 까닭. 그때 하던 일보다 음식과 돈이 없었다는 사실을 먼저 적는다 */
+function hungerWhy(v, r) {
+  const doing = r.task.why && explain(r);
+  if (homeFood(v, r) > 0) return doing;
+  if (v.market.stock.food === 0) return '집에도 시장에도 음식이 없어서';
+  const purse = Math.max(...housemates(v, r.home).filter((o) => o === r || !isChild(o)).map((o) => o.money));
+  return purse < buyPrice(v, 'food') ? '집에 음식이 없고 음식 살 돈도 모자라서' : /음식이 없/.test(doing) ? doing : doing && `집에 음식이 없는데 ${doing}`;
+}
+
 function feel(v, r) {
   const c = v.config;
   const asleep = r.task.kind === 'sleep';
   if (r.task.kind !== 'eat' && r.task.kind !== 'feast') r.hunger = Math.min(100, r.hunger + (asleep ? c.hungerAsleep : isChild(r) ? c.childHungerAwake : c.hungerAwake));
   const tired = asleep ? c.fatigueSleep : c.fatigueAwake + (r.task.kind === 'work' ? c.fatigueWork : 0);
   r.fatigue = Math.max(0, Math.min(100, r.fatigue + tired));
-  if (r.hunger >= 60 && !asleep && r.task.why) r.hungerNote = explain(r);
+  if (r.hunger >= 60 && !asleep) r.hungerNote = hungerWhy(v, r) || r.hungerNote;
   r.starving = r.hunger >= 100 ? r.starving + 1 : 0;
   if (r.starving > c.starveHours) die(v, r, 'hunger');
 }
@@ -216,6 +226,10 @@ function wakeUp(v, r) {
     r.restedOn = v.day;
   }
   if (!r.retired && !r.ill) considerJob(v, r);
+  else if (r.mulling) {
+    log(v, 'job', `${josa(r.name, '은/는')} ${r.ill ? '몸이 아파' : '나이가 들어'} ${josa(JOBS[r.mulling.job].name, '이/가')} 되려던 마음을 접었습니다.`, r.id);
+    r.mulling = null;
+  }
 }
 
 const richestOf = (v) => v.residents.filter((r) => r.alive).reduce((a, b) => (a && a.money >= b.money ? a : b), null);

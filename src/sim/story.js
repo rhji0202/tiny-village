@@ -219,7 +219,7 @@ export function pairUp(v, people) {
 export function shareMeals(v) {
   const c = v.config;
   for (const r of alive(v)) {
-    if (homeFood(v, r) > 0 || r.hunger < c.hungerShop || housemates(v, r.home).some((o) => o.money >= buyPrice(v, 'food'))) continue;
+    if (homeFood(v, r) > 0 || r.hunger < c.hungerShop || housemates(v, r.home).some((o) => !isChild(o) && o.money >= buyPrice(v, 'food'))) continue;
     const giver = alive(v)
       .filter((o) => o.home !== r.home && o.goods.food >= c.shareFrom && bondOf(v, r.id, o.id).stage !== 'foe')
       .reduce((a, b) => (a && bondOf(v, r.id, a.id).score >= bondOf(v, r.id, b.id).score ? a : b), null);
@@ -264,7 +264,7 @@ function checkDream(v, r) {
   const [now, goal] = dreamProgress(v, r);
   if (now < goal) return;
   if (r.dream === 'feast') {
-    if (v.feast || v.day < v.nextFeast) return;
+    if (v.feast || v.day < v.nextFeast || v.wedding?.day === v.day + c.feastNotice) return; // 혼례와 겹치면 다음 날 다시 생각한다
     v.feast = { host: r.id, day: v.day + c.feastNotice, skip: [], guests: [], ate: [] };
     log(v, 'feast', `${josa(r.name, '이/가')} ${c.feastNotice}일 뒤 저녁, 장터에서 잔치를 열겠다고 알렸습니다.`, r.id);
     return; // 잔치를 치러야 꿈을 이룬 것이다

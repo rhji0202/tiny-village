@@ -145,7 +145,7 @@ export const DEFAULT_CONFIG = {
 
   // 빌린 돈
   lendMoney: 260, // 이보다 많이 가진 사람만 빌려준다
-  lendTrust: 10,
+  lendTrust: 2, // 사이가 나쁘지만 않으면 빌려준다
   lendTrustWarm: 0,
   lendTens: [5, 9], // 10냥 단위
   lendDays: 8,

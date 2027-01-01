@@ -257,6 +257,7 @@ function showToast(now) {
     return;
   }
   if (!result) toastSeen = next;
+  refreshPortraits(); // 방금 태어난 아기의 소식이 얼굴보다 먼저 올 수 있다
   toastUntil = now + TOAST_SECONDS * 1000;
   box.className = next.kind;
   box.replaceChildren(...[next.who, next.other].filter((id) => id !== null).map((id) => el('img', { src: portraits[id].src, alt: '' })), el('span', { textContent: next.text }));

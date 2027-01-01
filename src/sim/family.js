@@ -217,10 +217,12 @@ export function watchWedding(v) {
   v.wedding = null;
   const home = newHome(v, a, b);
   const moved = home !== a.home || home !== b.home;
+  const left = [a.home, b.home];
   for (const r of [a, b]) {
     for (const o of housemates(v, r.home)) if (isChild(o) && o.parents.includes(r.id)) move(v, o, home);
     move(v, r, home);
   }
+  for (const old of left) adopt(v, old); // 거두어 기르던 아이가 빈집에 홀로 남지 않게
   a.spouse = b.id;
   b.spouse = a.id;
   makeKin(v, a, b);
@@ -323,7 +325,7 @@ function aid(v) {
     if (isChild(r) || seen.has(r.home)) continue;
     seen.add(r.home);
     const family = housemates(v, r.home);
-    if (homeFood(v, r) > 0 || family.some((o) => o.money >= buyPrice(v, 'food') * 2)) continue;
+    if (homeFood(v, r) > 0 || family.some((o) => !isChild(o) && o.money >= buyPrice(v, 'food') * 2)) continue;
     const gift = c.supportGift + c.aidPerChild * family.filter(isChild).length;
     const giver = most(alive(v).filter((o) => o.home !== r.home && o.money >= c.aidMoney && v.feast?.host !== o.id && bondOf(v, r.id, o.id).stage !== 'foe'), (o) => o.money);
     if (!giver) continue;

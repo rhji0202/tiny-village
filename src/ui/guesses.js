@@ -23,12 +23,14 @@ export function betOn(v, question) {
     const debt = v.debts.find((d) => d.to === question.who);
     if (!debt) return null;
     const { late, due, from, to, amount } = debt;
+    const married = v.residents[from].spouse === to;
     return {
       key: `debt:${from}:${to}:${due}`,
       options: ['갚는다', '못 갚는다'],
       outcome: (now) => {
         if (!now.residents[from].alive || !now.residents[to].alive) return 'void';
         if (now.debts.includes(debt)) return debt.late > late ? false : null;
+        if (!married && now.residents[from].spouse === to) return 'void'; // 둘이 부부가 되면 빚은 없던 일이 된다
         // 빚이 사라졌다면 갚았거나, 빌려준 사람이 받지 않기로 한 것이다
         return now.events.some((e) => e.kind === 'debt' && e.day >= due && e.who === to && e.other === from && e.text.includes(`${amount}냥`));
       },

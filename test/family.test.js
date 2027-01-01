@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createVillage, run, step, totalMoney } from '../src/sim/village.js';
 import { decide } from '../src/sim/decide.js';
-import { die } from '../src/sim/family.js';
+import { die, watchWedding } from '../src/sim/family.js';
 import { ageOf, bondOf, kinWord } from '../src/sim/bonds.js';
 import { HOURS_PER_YEAR } from '../src/sim/config.js';
 import { checkReasons } from './reasons.js';
@@ -113,6 +113,35 @@ test('어른 없이 남은 아이는 가장 가까운 가족이 데려간다', (
   for (const id of kid.parents) die(v, v.residents[id], 'age');
   const keeper = living(v).find((o) => o.job && o.home === kid.home);
   assert.match(kinWord(v, kid, keeper), /할머니|할아버지/);
+});
+
+test('데려다 기르던 어른이 혼인해 떠나도 아이는 혼자 남지 않는다', () => {
+  const v = createVillage(1);
+  const kid = v.residents[6];
+  for (const id of kid.parents) die(v, v.residents[id], 'age');
+  const keepers = living(v).filter((o) => o.job && o.home === kid.home);
+  for (const o of keepers.slice(1)) die(v, o, 'age');
+  const [keeper] = keepers;
+  const mate = living(v).find((o) => o.job && o.sex !== keeper.sex && o.home !== kid.home && o.spouse === null);
+  Object.assign(keeper, { spouse: null });
+  v.wedding = { pair: [mate.id, keeper.id], day: v.day };
+  v.hour = v.config.weddingHours[1];
+  watchWedding(v);
+  assert.ok(living(v).some((o) => o.job && o.home === kid.home));
+});
+
+test('식구가 마지막 곡식을 팔러 나가도, 죽을 쑤던 사람은 빈 그릇을 들지 않는다', () => {
+  const v = createVillage(1);
+  const a = living(v).find((o) => o.job && o.spouse !== null);
+  const idle = { kind: 'rest', why: '', doing: '' };
+  for (const o of v.residents) Object.assign(o, { task: idle, place: 'home', goods: { grain: 0, wood: 0, food: 0 } });
+  const mate = v.residents[a.spouse];
+  for (const [eater, seller] of [[a, mate], [mate, a]]) {
+    Object.assign(seller, { job: 'farmer', money: 0, place: 'market', task: { kind: 'trade' }, goods: { grain: 2, wood: 0, food: 0 } });
+    Object.assign(eater, { hunger: 80, place: 'home', task: { kind: 'eat', porridge: true } });
+    step(v);
+    assert.ok(eater.hunger < 80);
+  }
 });
 
 test('이미 먹은 어른은 아직 못 먹은 아이의 밥을 먹지 않는다', () => {

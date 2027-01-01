@@ -211,6 +211,81 @@ test('큰 소식은 지도에 뜨고, 지금 궁금한 일을 누르면 그 사�
   await page.close();
 });
 
+/** 지금 지도가 얼마나 확대되어 있는지. 두 집 사이의 화면 거리로 잰다 */
+const zoomOf = (page) => page.evaluate(() => window.tinyVillage.view.zoom);
+
+test('따라가기를 누르면 그 주민이 화면 가운데 크게 보이고, 확대된 채로도 누른 사람이 골라진다', async () => {
+  const { page, problems } = await open(phone(390, 664));
+  await speed(page, 10);
+  await page.waitForFunction(() => window.tinyVillage.state.hour >= 10);
+  await speed(page, 0);
+  const worker = (await state(page)).residents.find((r) => r.task.kind === 'work');
+  const tap = async () => {
+    const at = await page.evaluate((id) => window.tinyVillage.whereIs(id), worker.id);
+    await page.touchscreen.tap(at.x, at.y);
+    return at;
+  };
+  await tap();
+  await page.locator('#follow').tap();
+  await page.waitForFunction(() => window.tinyVillage.view.zoom > 2.2);
+  await page.waitForTimeout(1200);
+  const map = await page.locator('#village').boundingBox();
+  const at = await tap();
+  assert.ok(at.x > map.x && at.x < map.x + map.width && at.y > map.y && at.y < map.y + map.height, '따라가는 주민이 화면 밖에 있다');
+  assert.equal(await page.locator('#resident .name b').textContent(), worker.name);
+  await page.waitForTimeout(100);
+  assert.ok((await shirtPixels(page, worker)) > 6, '확대한 자리에 그려져 있지 않다');
+  await page.locator('#follow').tap();
+  await page.waitForFunction(() => window.tinyVillage.view.zoom === 1);
+  assert.deepEqual(problems, []);
+  await page.close();
+});
+
+test('1배속에서 사건이 나면 다가가고, 자동 확대를 끄면 그대로 있다', async () => {
+  await Promise.all([true, false].map(async (on) => {
+    const { page, problems } = await open(phone(390, 664), '?seed=35'); // 첫날 저녁에 다툼이 나는 마을
+    if (!on) await page.locator('#auto').tap();
+    await speed(page, 10);
+    await page.waitForFunction(() => window.tinyVillage.state.hour >= 16, null, { polling: 20 });
+    await speed(page, 1);
+    let most = 1;
+    for (let i = 0; i < 40; i++) {
+      most = Math.max(most, await zoomOf(page));
+      await page.waitForTimeout(200);
+    }
+    assert.ok(on ? most > 1.5 : most === 1, `자동 확대 ${on}: ${most}배까지 다가갔다`);
+    assert.deepEqual(problems, []);
+    await page.close();
+  }));
+});
+
+test('결말을 맞혀 보면 점수가 남고, 마을의 역사는 달라지지 않는다', async () => {
+  const { page, problems } = await open(phone(390, 664), '?seed=7');
+  await speed(page, 10);
+  await page.locator('.bet button').first().waitFor({ state: 'visible', timeout: 25000 });
+  await speed(page, 0);
+  await page.locator('.bet button').first().tap();
+  assert.match(await page.locator('.bet').first().textContent(), /^내 예상: /);
+  await speed(page, 'max');
+  await page.waitForFunction(() => /1번 가운데 [01]번/.test(document.getElementById('score').textContent));
+  await speed(page, 0);
+  const seen = await state(page);
+  assert.deepEqual(seen, run(createVillage(7), hours(seen)));
+  assert.deepEqual(problems, []);
+  await page.close();
+});
+
+test('모두 잠든 밤은 1배속에서도 빨리 지나간다', async () => {
+  const { page } = await open();
+  await speed(page, 10);
+  await page.waitForFunction(() => window.tinyVillage.state.residents.every((r) => r.task.kind === 'sleep'), null, { polling: 20 });
+  await speed(page, 1);
+  const start = hours(await state(page));
+  await page.waitForTimeout(1500);
+  assert.ok(hours(await state(page)) - start >= 2);
+  await page.close();
+});
+
 test('멈춤, 1배속, 10배속, 최대 속도가 실제로 다르게 흐른다', async () => {
   const { page, problems } = await open();
   const passed = {};

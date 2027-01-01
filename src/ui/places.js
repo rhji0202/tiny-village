@@ -24,21 +24,37 @@ export const TREES = [
 // 잔칫날 장터에 놓는 긴 상
 export const TABLE = { x: 5.7, y: 13.75, w: 8.6 };
 
-/** 그 장소에서 이 주민이 서는 자리. turn은 부엌에 있는 사람, 장터에서 이야기하는 짝 가운데 몇 번째인지 */
-export function spot(r, kind = 'rest', turn = 0) {
-  const i = r.id;
-  if (r.place === 'home') return { ...HOMES[i % HOMES.length], x: HOMES[i % HOMES.length].x + (kind === 'rest' ? 0.9 : 0) };
-  if (r.place === 'field') return { x: 1.7 + i * 1.85, y: 21.6 + (i % 2) * 1.6, road: ROADS.bottom };
-  if (r.place === 'forest') return { x: 1.9 + i * 1.8, y: 4.9 - (i % 2) * 0.5, road: ROADS.forest };
+// 아이들이 노는 골목: 아랫집 사이의 풀밭 두 곳
+const YARD = [[7.7, 16.9], [12.3, 16.9], [8.3, 17.6], [11.7, 17.6], [7.6, 18.3], [12.4, 18.3]];
+// 집 앞에 나와 쉬는 식구들의 자리
+const DOORSTEP = [0.9, -0.9, 1.4, -1.4, 0.45, -0.45];
+
+/** 마을에 처음 온 사람이 들어서는 길목 */
+export const GATE = { x: 0.8, y: ROADS.middle, road: ROADS.middle };
+
+/**
+ * 그 장소에서 이 주민이 서는 자리.
+ * turn은 집 식구, 부엌에 있는 사람, 이야기하는 짝 가운데 몇 번째인지, slot은 살아 있는 사람마다 하나씩 가진 번호
+ */
+export function spot(r, kind = 'rest', turn = 0, slot = r.id) {
+  const i = slot % 10;
+  const second = slot >= 10; // 열한 번째부터는 앞사람들 사이에 선다
+  const home = HOMES[r.home];
+  if (r.place === 'home') return { ...home, x: home.x + (kind === 'rest' ? DOORSTEP[turn % DOORSTEP.length] : 0), y: home.y + (kind === 'rest' && turn > 1 ? 0.25 : 0) };
+  if (r.place === 'field') return { x: 1.7 + i * 1.85 - (second ? 0.9 : 0), y: 21.6 + (i % 2) * 1.6 + (second ? 0.8 : 0), road: ROADS.bottom };
+  if (r.place === 'forest') return { x: 1.9 + i * 1.8 - (second ? 0.9 : 0), y: 4.9 - (i % 2) * 0.5, road: ROADS.forest };
+  if (r.place === 'yard') return { x: YARD[slot % YARD.length][0], y: YARD[slot % YARD.length][1], road: ROADS.middle };
   if (r.place === 'kitchen') return { x: 16.3 + (turn % 3) * 1.3 + (turn > 2 ? 0.65 : 0), y: 13.7 + Math.floor(turn / 3) * 0.8, road: ROADS.middle };
-  if (kind === 'feast') return { x: 6.1 + i * 0.86, y: i % 2 ? 15.2 : 13.3, road: ROADS.middle };
-  if (kind === 'chat' || kind === 'party') {
-    const front = turn < 3;
-    const rows = kind === 'party' ? [15.2, 13.3] : [14.6, 13.8]; // 잔칫날에는 상을 피해 선다
-    return { x: (front ? 6.2 + turn * 3 : 7.7 + (turn - 3) * 3) + (i < r.task.with ? 0 : 1.5), y: front ? rows[0] : rows[1], road: ROADS.middle };
+  if (kind === 'feast') return { x: 6.1 + i * 0.86 + (second ? 0.43 : 0), y: (i % 2 ? 15.2 : 13.3) + (second ? 0.35 : 0), road: ROADS.middle };
+  if (kind === 'chat' || kind === 'party' || kind === 'guest') {
+    const row = Math.floor(turn / 3) % 3;
+    // 잔칫날에는 상을 피해, 혼례 때는 두 사람을 가리지 않게 선다
+    const rows = { chat: [14.6, 13.8, 15.4], party: [15.2, 13.3, 15.9], guest: [15.1, 14.5, 15.7] }[kind];
+    return { x: (row === 1 ? 7.1 : 6.2) + (turn % 3) * 3 + (r.id < r.task.with ? 0 : 1.5), y: rows[row], road: ROADS.middle };
   }
+  if (kind === 'wed') return { x: turn ? 10.5 : 9.5, y: 13, road: ROADS.middle };
   if (kind === 'stroll') return { x: 14.6, y: 14.1, road: ROADS.middle };
-  return { x: 5.9 + i * 0.9, y: 12.9 + (i % 2) * 0.5, road: ROADS.middle };
+  return { x: 5.9 + i * 0.9 - (second ? 0.45 : 0), y: 12.9 + (i % 2) * 0.5 + (second ? 0.25 : 0), road: ROADS.middle };
 }
 
 /** 건물을 뚫지 않고 길을 따라가는 꺾은선 */

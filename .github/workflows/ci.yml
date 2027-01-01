@@ -15,8 +15,18 @@ jobs:
         with:
           node-version: 22
       - run: npm test
+      - run: npm run test:family
       - run: npm run test:mutants
       - run: npm run report
+  century:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm run test:century
   screen:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -28,10 +38,10 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm run test:ui
-  # main 병합 규칙이 요구하는 검사 이름이다. 위의 둘이 모두 통과해야만 통과한다.
+  # main 병합 규칙이 요구하는 검사 이름이다. 위의 셋이 모두 통과해야만 통과한다.
   verify:
-    needs: [simulation, screen]
+    needs: [simulation, century, screen]
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - run: test "${{ needs.simulation.result }}" = success && test "${{ needs.screen.result }}" = success
+      - run: test "${{ needs.simulation.result }}" = success && test "${{ needs.century.result }}" = success && test "${{ needs.screen.result }}" = success

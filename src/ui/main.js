@@ -3,8 +3,8 @@ import { DAYS_PER_YEAR } from '../sim/config.js';
 import { buyPrice, sellPrice } from '../sim/market.js';
 import { createVillage, explain, step } from '../sim/village.js';
 import { GOODS, JOBS, josa } from '../sim/words.js';
-import { bondOf, dreamProgress, dreamText, foesOf, friendsOf, NATURES, STAGES, TALKS } from '../sim/bonds.js';
-import { openQuestions } from '../sim/story.js';
+import { ageOf, bondOf, childrenOf, dreamProgress, dreamText, foesOf, friendsOf, isBaby, isChild, kinship, kinWord, NATURES, STAGES, TALKS } from '../sim/bonds.js';
+import { openQuestions } from '../sim/questions.js';
 import { createCamera } from './camera.js';
 import { createCritters } from './critters.js';
 import { createEffects } from './effects.js';
@@ -64,6 +64,8 @@ function meter(label, value, warnAt) {
 }
 const fact = (label, value) => el('div', {}, el('dt', { textContent: label }), el('dd', { textContent: value }));
 
+const roleOf = (r) => (isBaby(village, r) ? '아기' : isChild(r) ? '아이' : JOBS[r.job].name);
+
 function showResident() {
   const box = $('person');
   const details = $('details');
@@ -75,7 +77,7 @@ function showResident() {
     box.replaceChildren(el('p', { className: 'now', textContent: '주민을 눌러 보세요.' }), el('p', { textContent: openQuestions(village)[0]?.text ?? '지금 무엇을, 왜 하고 있는지 알려 줍니다.' }));
     return;
   }
-  const title = el('p', { className: 'name' }, el('b', { textContent: r.name }), `${NATURES[r.nature]} ${JOBS[r.job].name}${r.master === r.job ? ' 명인' : ''}`);
+  const title = el('p', { className: 'name' }, el('b', { textContent: r.name }), `${NATURES[r.nature]} ${roleOf(r)}${r.job && r.master === r.job ? ' 명인' : ''}, ${ageOf(village, r)}살`);
   const now = el('p', { className: 'now', textContent: explain(r) });
   now.dataset.testid = 'now';
   box.replaceChildren(el('div', { className: 'who' }, el('img', { src: portraits[r.id].src, alt: '' }), el('div', {}, title, now)));
@@ -83,7 +85,16 @@ function showResident() {
     const parts = [];
     const store = Object.entries(GOODS).filter(([g]) => r.goods[g] > 0).map(([g, name]) => `${name} ${r.goods[g]}`).join(', ');
     parts.push(el('dl', {}, meter('배고픔', r.hunger, village.config.hungerCritical), meter('피로', r.fatigue, village.config.fatigueExhausted - 10),
-      fact('가진 돈', `${r.money}냥 (목표 ${r.comfort}냥)`), fact('가진 물건', store || '없음')));
+      ...(isChild(r) ? [] : [fact('가진 돈', `${r.money}냥 (목표 ${r.comfort}냥)`), fact('가진 물건', store || '없음')])));
+    parts.push(...familyOf(r));
+    if (isChild(r)) {
+      const years = village.config.adultAge - ageOf(village, r);
+      parts.push(el('p', { className: 'dream', textContent: `${village.config.adultAge}살이 되면 일을 시작합니다. ${years}년 남았습니다.` }));
+      const pals = friendsOf(village, r).map((o) => o.name).join(', ');
+      if (pals) parts.push(el('p', { className: 'debt', textContent: `친한 사이: ${pals}` }));
+      details.replaceChildren(...parts);
+      return;
+    }
     const [now, goal] = dreamProgress(village, r);
     const dream = el('div', { className: 'dream' }, el('p', {}, el('b', { textContent: '꿈 ' }), dreamText(r)), el('div', { className: 'meter' }, el('i')), el('small', { textContent: `${now} / ${goal}${r.dreamsDone ? ` · 지금까지 이룬 꿈 ${r.dreamsDone}개` : ''}` }));
     dream.querySelector('i').style.width = `${(now / goal) * 100}%`;
@@ -110,6 +121,28 @@ function showResident() {
   }
 }
 
+const KIN_ORDER = ['spouse', 'parent', 'child', 'sibling', 'grandparent', 'grandchild'];
+/** 가족: 살아 있는 사람은 눌러서 고를 수 있고, 떠난 사람도 흐리게 남는다 */
+function familyOf(r) {
+  const kin = village.residents
+    .filter((o) => o !== r && kinship(village, r, o))
+    .sort((a, b) => b.alive - a.alive || KIN_ORDER.indexOf(kinship(village, r, a)) - KIN_ORDER.indexOf(kinship(village, r, b)) || a.born - b.born);
+  const out = [];
+  if (kin.length) {
+    out.push(el('ul', { className: 'bonds family' }, ...kin.map((o) => {
+      const inside = [el('img', { src: portraits[o.id].src, alt: '' }), `${kinWord(village, r, o)} ${o.name}`];
+      return o.alive
+        ? el('li', {}, el('button', { type: 'button', onclick: () => select(o.id) }, ...inside))
+        : el('li', { className: 'gone' }, ...inside, ' (떠남)');
+    })));
+  }
+  if (r.expecting !== null) {
+    const days = r.expecting - village.day;
+    out.push(el('p', { className: 'debt', textContent: days > 0 ? `${days}일 뒤 ${childrenOf(village, r).length ? '' : '첫 '}아기가 태어납니다.` : '곧 아기가 태어납니다.' }));
+  }
+  return out;
+}
+
 $('follow').addEventListener('click', () => {
   following = !following;
   shot = null;
@@ -120,24 +153,35 @@ $('follow').addEventListener('click', () => {
 });
 
 let portraits = [];
-let buttons = [];
+let buttons = new Map();
+let listed = '';
+/** 생김새가 바뀐 사람과 새로 온 사람의 얼굴을 다시 그린다 */
+function refreshPortraits() {
+  for (const r of village.residents) {
+    const key = scene.lookKey(r);
+    if (portraits[r.id]?.key !== key) portraits[r.id] = { key, src: scene.portrait(r) };
+  }
+}
+/** 한집 식구끼리 모아 보여 준다. 누가 오거나 떠나거나 이사했을 때만 목록을 다시 짠다 */
 function buildPeople() {
-  portraits = village.residents.map((r) => ({ job: r.job, src: scene.portrait(r) }));
-  buttons = village.residents.map((r) => {
-    const button = el('button', { type: 'button', onclick: () => select(r.id) }, el('img', { src: portraits[r.id].src, alt: '' }), el('span', { textContent: r.name }), el('small'));
-    return button;
-  });
-  $('people').replaceChildren(...buttons);
+  const living = village.residents.filter((r) => r.alive).sort((a, b) => a.home - b.home || a.born - b.born);
+  const now = living.map((r) => `${r.id}@${r.home}`).join();
+  if (now === listed) return;
+  listed = now;
+  buttons = new Map(living.map((r) => [r.id, el('button', { type: 'button', onclick: () => select(r.id) }, el('img', { alt: '' }), el('span', { textContent: r.name }), el('small'))]));
+  $('people').replaceChildren(...buttons.values());
+  $('people-title').textContent = `주민 ${living.length}명`;
 }
 function showPeople() {
-  for (const r of village.residents) {
-    const button = buttons[r.id];
-    if (portraits[r.id].job !== r.job) {
-      portraits[r.id] = { job: r.job, src: scene.portrait(r) };
-      button.firstChild.src = portraits[r.id].src;
+  buildPeople();
+  for (const [id, button] of buttons) {
+    const r = village.residents[id];
+    if (button.dataset.look !== portraits[id].key) {
+      button.dataset.look = portraits[id].key;
+      button.firstChild.src = portraits[id].src;
     }
-    button.setAttribute('aria-pressed', String(r.id === selected));
-    button.lastChild.textContent = r.alive ? JOBS[r.job].name : '떠남';
+    button.setAttribute('aria-pressed', String(id === selected));
+    button.lastChild.textContent = `${roleOf(r)}\n${ageOf(village, r)}살`;
   }
 }
 
@@ -196,7 +240,7 @@ function showQuestions() {
 }
 
 // 큰 소식은 지도 위에 잠깐 띄운다. 빠르게 흐를 때도 읽을 수 있게 한 번 띄우면 잠시 둔다
-const BIG = new Set(['friend', 'quarrel', 'feast', 'dream', 'debt', 'death', 'job']);
+const BIG = new Set(['friend', 'quarrel', 'feast', 'dream', 'debt', 'death', 'job', 'birth', 'wedding', 'grown', 'ill', 'family']);
 const TOAST_SECONDS = 3.5;
 let toastSeen = null;
 let toastUntil = 0;
@@ -221,6 +265,7 @@ function showToast(now) {
 
 function showText() {
   $('when').textContent = `${dateText(village.day)} ${clockText(village.hour)}`;
+  refreshPortraits();
   showResident();
   showPeople();
   showNews();
@@ -247,6 +292,8 @@ function celebrate(e) {
   const a = centerOf(e.who);
   const b = e.other === null ? null : centerOf(e.other);
   if (e.kind === 'dream') effects.confetti(a.x, a.y - 8);
+  else if (e.kind === 'birth') effects.hearts(a.x, a.y - 12);
+  else if (e.kind === 'wedding') effects.confetti(a.x, a.y - 8);
   else if (e.kind === 'friend') for (const at of [a, b]) at && effects.hearts(at.x, at.y - 12);
   else if (e.kind === 'debt' && b) {
     // 빌릴 때는 빌려준 사람에게서, 갚을 때는 빌린 사람에게서 돈이 건너간다
@@ -267,8 +314,9 @@ function direct(now) {
   if (!auto || following || speed !== '1' || (shot && now < shot.until)) return;
   const acting = (kind) => village.residents.find((r) => r.alive && r.task.kind === kind);
   const talk = acting('quarrel') ?? acting('makeup');
-  const news = events.find((e) => ['dream', 'debt', 'friend', 'job'].includes(e.kind) && e.who !== null);
+  const news = events.find((e) => ['dream', 'debt', 'friend', 'job', 'birth', 'grown'].includes(e.kind) && e.who !== null);
   if (talk) shot = { ids: [talk.id, talk.task.with], until: now + SCENE_SECONDS * 1000 };
+  else if (scene.weddingTime()) shot = { ids: [...village.wedding.pair], until: now + SCENE_SECONDS * 1000 };
   else if (isFeasting()) shot = { ids: [], until: now + SCENE_SECONDS * 1000 };
   // 멀리 떨어진 두 사람을 한 화면에 담으면 아무도 보이지 않으니, 그때는 소식의 주인공만 본다
   else if (news) {
@@ -359,13 +407,13 @@ function paint() {
   ctx.font = `600 ${size}px ${getComputedStyle(document.body).fontFamily}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  const crowded = scene.partyTime(); // 잔칫상에 모이면 이름표가 상과 얼굴을 가린다
+  const crowded = scene.partyTime() || scene.weddingTime(); // 잔칫상에 모이면 이름표가 상과 얼굴을 가린다
   for (const r of village.residents) {
     const c = scene.center(r, progress);
     const chosen = r.id === selected;
     // 지도가 아주 작을 때는 이름표가 이웃을 가리므로 고른 사람만 보여 준다
     if (!r.alive || (!chosen && (speed === 'max' || c.inside || crowded || canvas.clientWidth < 260))) continue;
-    const y = sy(c.inside ? c.y + 27 : c.y + 17);
+    const y = sy(c.inside ? c.y + 27 : c.y + c.tall + 1) + (c.inside ? 0 : size * 0.65); // 발밑에 붙인다. 작은 지도에서 키 작은 아이를 가리지 않게
     const w = ctx.measureText(r.name).width + size * 0.7;
     const x = Math.min(width - w / 2, Math.max(w / 2, sx(c.x)));
     if (sx(c.x) < -w || sx(c.x) > width + w) continue; // 화면 밖
@@ -389,6 +437,12 @@ function paintSpeech(sx, sy, dpr) {
   ctx.font = `600 ${size}px ${getComputedStyle(document.body).fontFamily}`;
   const turn = progress < 0.6 ? 0 : 1; // 한 시간 동안 번갈아 말한다
   const boxes = [];
+  if (scene.weddingTime()) {
+    // 혼례를 올리는 두 사람과 꽃 문은 말풍선으로 가리지 않는다
+    const at = village.wedding.pair.map((id) => scene.center(village.residents[id], progress));
+    const scale = sx(1) - sx(0);
+    boxes.push({ x: sx((at[0].x + at.at(-1).x) / 2), y: sy(at[0].y - 10), w: 52 * scale, h: 46 * scale });
+  }
   for (const r of village.residents) {
     if (!r.alive || !TALKS.has(r.task.kind) || !r.task.say || (turn === 0) !== (r.id < r.task.with)) continue;
     const c = scene.center(r, progress);
@@ -397,10 +451,10 @@ function paintSpeech(sx, sy, dpr) {
     const x = Math.min(canvas.width - w / 2 - 2, Math.max(w / 2 + 2, sx(c.x)));
     if (sx(c.x) < 0 || sx(c.x) > canvas.width) continue;
     let y = sy(c.y - 15) - h / 2;
-    const hidden = () => boxes.some((b) => Math.abs(b.x - x) < (b.w + w) / 2 && Math.abs(b.y - y) < h);
-    for (let i = 0; i < 2 && hidden(); i++) y -= h * 1.05;
+    const hidden = () => boxes.some((b) => Math.abs(b.x - x) < (b.w + w) / 2 && Math.abs(b.y - y) < (b.h + h) / 2);
+    for (let i = 0; i < 2 && !scene.weddingTime() && hidden(); i++) y -= h * 1.05;
     if (hidden()) continue; // 말이 너무 몰리면 몇 마디만 보여 준다
-    boxes.push({ x, y, w });
+    boxes.push({ x, y, w, h });
     const angry = r.task.kind === 'quarrel';
     ctx.fillStyle = angry ? '#b8432f' : '#fffdf6';
     ctx.strokeStyle = '#3a302a';
@@ -490,7 +544,7 @@ canvas.addEventListener('click', (event) => {
   const view = camera.view();
   const perPixel = view.w / box.width;
   const [x, y] = [view.x + (event.clientX - box.left) * perPixel, view.y + (event.clientY - box.top) * perPixel];
-  const hit = scene.pick(x, y, progress, 26 * perPixel);
+  const hit = scene.pick(x, y, progress, 26 * perPixel, selected);
   const animal = hit ? null : critters.pick(x, y, clock, 20 * perPixel, darkness(village.hour + progress) > 0.6);
   if (animal) {
     answer = { ...animal, until: performance.now() + 1500 };
@@ -527,7 +581,8 @@ function begin(seed) {
   dirty = true;
   $('seed').value = String(seed);
   $('seed-error').textContent = '';
-  buildPeople();
+  portraits = [];
+  listed = '';
   toastSeen = null;
   toastUntil = 0;
   $('toast').hidden = true;

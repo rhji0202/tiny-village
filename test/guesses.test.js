@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { HOURS_PER_YEAR } from '../src/sim/config.js';
-import { openQuestions } from '../src/sim/story.js';
+import { openQuestions } from '../src/sim/questions.js';
 import { createVillage, step } from '../src/sim/village.js';
 import { betOn, createGuesses } from '../src/ui/guesses.js';
 

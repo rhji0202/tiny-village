@@ -5,9 +5,10 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { createVillage, explain, run, step, totalMoney } from '../src/sim/village.js';
 import { decide } from '../src/sim/decide.js';
 import { bondOf, friendsOf } from '../src/sim/bonds.js';
-import { openQuestions } from '../src/sim/story.js';
+import { openQuestions } from '../src/sim/questions.js';
 import { DEFAULT_CONFIG, HOURS_PER_YEAR } from '../src/sim/config.js';
-import { buyOne, buyPrice, priceAt, sellOne, sellPrice } from '../src/sim/market.js';
+import { buyOne, priceAt, sellOne } from '../src/sim/market.js';
+import { checkReasons } from './reasons.js';
 
 const SEEDS = Array.from({ length: 30 }, (_, i) => i + 1);
 const year = (seed, overrides) => run(createVillage(seed, overrides), HOURS_PER_YEAR);
@@ -41,6 +42,7 @@ test('시드 30개로 1년: 매시간 돈이 보존되고 음수가 없고, 아�
       assert.equal((v.day - 1) * 24 + v.hour, DEFAULT_CONFIG.startHour + h, `${where}: 시간이 1시간씩 흐르지 않았다`);
       const counts = [v.market.money, ...GOODS.map((g) => v.market.stock[g])];
       v.residents.forEach((r, i) => {
+        if (!r.alive) return;
         counts.push(r.money, ...GOODS.map((g) => r.goods[g]));
         assert.ok(r.task.why && r.task.doing, `${where}: ${r.name}의 결정에 이유가 없다`);
         still[i] = r.task.kind === before[i] ? still[i] + 1 : 0;
@@ -48,7 +50,7 @@ test('시드 30개로 1년: 매시간 돈이 보존되고 음수가 없고, 아�
       });
       for (const n of counts) assert.ok(Number.isInteger(n) && n >= 0, `${where}: 돈이나 재고가 ${n}이 되었다`);
     }
-    assert.deepEqual(v.residents.filter((r) => !r.alive).map((r) => r.name), [], `시드 ${seed}: 굶어 죽은 주민`);
+    assert.deepEqual(v.residents.filter((r) => r.cause === 'hunger').map((r) => r.name), [], `시드 ${seed}: 굶어 죽은 주민`);
   }
 });
 
@@ -62,6 +64,7 @@ function watchDays(v, hours) {
     step(v);
     v.residents.forEach((r, i) => {
       // 잔치 음식도 끼니다. 집에서 먹을 때처럼 배고픔이 실제로 줄어야만 먹은 것으로 친다
+      if (!before[i]) return seen.push(new Set()); // 방금 태어났거나 이사 온 사람
       if (['eat', 'feast'].includes(before[i].kind) && r.hunger < before[i].hunger) seen[i].add('eat');
       if (before[i].kind === 'sleep' && r.fatigue <= before[i].fatigue) seen[i].add('sleep');
     });
@@ -93,94 +96,13 @@ test('먹지 못하거나 자지 못한 날은 이유와 함께 빠짐없이 기
   }
 });
 
-// 이유 문장마다 그 말이 참이 되는 조건. 여기 없는 문장이 나오면 실패한다.
-const TRUE_WHEN = [
-  [/^돈이 넉넉해서/, (v, r) => r.dayOff && r.money >= r.comfort],
-  [/^하루 쉬기로 마음먹어서/, (v, r) => r.dayOff && r.money < r.comfort && r.money >= r.comfort * 0.8],
-  [/^남은 돈이 얼마 없어서/, (v, r) => r.money < 3 * buyPrice(v, 'food')],
-  [/^(\d+)냥을 모으고 싶어서/, (v, r, m) => r.money < Number(m[1])],
-  [/^조금 더 모아 두고 싶어서/, (v, r) => r.money >= r.comfort * 0.8 && (r.task.to ?? r.place) === WORKPLACE[r.job]],
-  [/^(곡식|장작|음식)값이 올라/, (v, r, m) => sellPrice(v, good(m[1])) > v.config.goods[good(m[1])].base],
-  [/^시장에 (곡식|장작|음식)[이가] 넉넉하지 않아서/, (v, r, m) => v.market.stock[good(m[1])] < v.config.goods[good(m[1])].target],
-  [/^시장에 (곡식|장작|음식)[이가] 거의 없어서/, (v, r, m) => v.market.stock[good(m[1])] < 5],
-  [/^시장에 (곡식|장작)[이가] 동나/, (v, r, m) => r.job === 'cook' && v.market.stock[good(m[1])] < 2],
-  [/^재료 살 돈이 모자라서/, (v, r) => r.job === 'cook' && r.money < 2 * buyPrice(v, 'grain') + buyPrice(v, 'wood')],
-  [/^재료값이 비싸/, (v) => 2 * buyPrice(v, 'grain') + buyPrice(v, 'wood') >= 2 * sellPrice(v, 'food')],
-  [/^요리할 (곡식|장작)[이가] 떨어져서/, (v, r, m) => r.job === 'cook' && r.goods[good(m[1])] < 2],
-  [/^창고에 (곡식|장작|음식) (\d+)개/, (v, r, m) => r.goods[good(m[1])] === Number(m[2])],
-  [/^(곡식|장작|음식) (\d+)개를/, (v, r, m) => r.goods[good(m[1])] >= Number(m[2]) && (!/값이 좋을 때/.test(r.task.why) || sellPrice(v, good(m[1])) > v.config.goods[good(m[1])].base * 1.25)],
-  [/^음식 살 돈을 마련하려고/, (v, r) => r.goods.food === 0 && r.money < buyPrice(v, 'food')],
-  [/^배가 몹시 고픈데 집에 음식이 없어서/, (v, r) => r.goods.food === 0 && r.hunger >= 75],
-  [/^배가 고픈데 집에 음식이 없어서/, (v, r) => r.goods.food === 0 && r.hunger >= 50],
-  [/^배가 너무 고파서/, (v, r) => r.goods.food > 0 && r.hunger >= 75],
-  [/^배가 고프지만 시장에 음식이 없어서/, (v, r) => v.market.stock.food === 0 && r.goods.food === 0 && r.hunger >= 50],
-  [/^배가 고프지만 음식 살 돈이 없어서/, (v, r) => r.money < buyPrice(v, 'food') && r.goods.food === 0 && r.hunger >= 50],
-  [/^(자다 깨니|아침이라|한낮이 되니|하루를 보내고) 배가 고파서/, (v, r, m) => {
-    const [from, to] = { '자다 깨니': [0, 4], 아침이라: [4, 11], '한낮이 되니': [11, 16], '하루를 보내고': [16, 24] }[m[1]];
-    return r.hunger >= 40 && r.goods.food > 0 && v.hour >= from && v.hour < to;
-  }],
-  [/^집에 음식이 다 떨어져서/, (v, r) => r.goods.food === 0],
-  [/^집에 음식이 (\d+)개뿐/, (v, r, m) => r.goods.food === Number(m[1])],
-  [/^음식을 넉넉히 사 두려고/, (v, r) => r.goods.food >= 3],
-  [/^밤이 깊어서/, (v) => v.hour >= 20 || v.hour < 4],
-  [/^아직 이른 새벽이라/, (v) => v.hour >= 4 && v.hour < 8],
-  [/^아직 피곤이 덜 풀려서/, (v, r) => r.fatigue > 0],
-  [/^너무 지쳐서/, (v, r) => r.fatigue >= 90],
-  [/^오늘 할 일을 마쳐서/, (v, r) => r.workedToday >= r.workHours],
-  [/^일할 시간이 지나서/, (v, r) => v.hour >= 17 && r.workedToday > 0],
-  [/^하루가 저물어서/, (v, r) => v.hour >= 17 && r.workedToday === 0],
-  [/^아침을 느긋하게/, (v) => v.hour < 12],
-  [/^딱히 급한 일이 없어서/, (v, r) => !(r.hunger >= 50 && r.goods.food === 0) && !(r.dayOff && r.money >= r.comfort && r.workedToday === 0 && v.hour > r.wake && v.hour < 17)],
-  [/^사람들 얼굴이 보고 싶어서/, (v, r) => r.outing],
-  [/^잔치를 여는 날이라서/, (v, r) => v.feast.host === r.id && v.feast.day === v.day],
-  [/^(.+)의 잔치에 초대받아서/, (v, r, m) => v.residents[v.feast.host].name === m[1] && v.feast.day === v.day && !v.feast.skip.includes(r.id)],
-  [/^오늘 잔치에 쓸 돈을 아끼려고/, (v, r) => r.job === 'cook' && v.feast.host === r.id && v.feast.day === v.day],
-  [/^앙숙 (.+)의 잔치에 가기 싫어서/, (v, r, m) => v.residents[v.feast.host].name === m[1] && v.feast.day === v.day && bondOf(v, r.id, v.feast.host).score < 0],
-  [/^빌려준 돈을 아직 못 받아서/, (v, r) => v.debts.some((d) => d.from === r.id && d.to === r.task.with && d.late > 0)],
-  [/^빌린 돈을 재촉받아서/, (v, r) => v.debts.some((d) => d.to === r.id && d.from === r.task.with && d.late > 0)],
-  [/^지난 일이 아직 풀리지 않아서/, (v, r) => bondOf(v, r.id, r.task.with).stage === 'foe'],
-  [/^(.+)[이가] 훨씬 부유한 게 샘나서/, (v, r, m) => v.residents[r.task.with].name === m[1] && v.residents[r.task.with].money > r.money * 2],
-  [/^(.+)[이가] 샘내는 말에 발끈해서/, (v, r, m) => v.residents[r.task.with].name === m[1] && r.money > v.residents[r.task.with].money * 2],
-  [/^둘 다 (곡식|장작|음식)[을를] 파는 경쟁자라서/, (v, r, m) => [r, v.residents[r.task.with]].every((o) => WORKPLACE[o.job] === { 곡식: 'field', 장작: 'forest', 음식: 'kitchen' }[m[1]])],
-  [/^(.+)[과와] 다툰 일을 풀고 싶어서/, (v, r, m) => v.residents[r.task.with].name === m[1] && bondOf(v, r.id, r.task.with).madeUp === v.day],
-  [/^재료값을 빼면 남는 게 너무 적어서/, (v, r) => r.job === 'cook' && 2 * sellPrice(v, 'food') - 2 * buyPrice(v, 'grain') - buyPrice(v, 'wood') < v.config.cookMinGain],
-  [/^(.+)[을를] 만나서/, (v, r, m) => {
-    const friend = v.residents.find((o) => o.name === m[1]);
-    return friend.alive && friend.place === 'market' && friend.task.kind === 'chat' && friend.task.with === r.id && r.task.with === friend.id;
-  }],
-];
-const WORKPLACE = { farmer: 'field', woodcutter: 'forest', cook: 'kitchen' };
-const GOING = { home: '집에', market: '시장에', field: '밭에', forest: '숲에', kitchen: '부엌에' };
-// 하는 일을 말하는 문장이 실제 행동, 장소와 맞는지
-const DOING = {
-  walk: (r) => r.task.to !== r.place && r.task.doing === `${GOING[r.task.to]} 가는 중`,
-  sleep: (r) => r.place === 'home' && r.task.doing === '자는 중',
-  eat: (r) => r.place === 'home' && r.task.doing === '밥을 먹는 중',
-  rest: (r) => r.place === 'home' && r.task.doing === '집에서 쉬는 중',
-  work: (r) => r.place === WORKPLACE[r.job] && /(밭|숲|부엌)에서/.test(r.task.doing),
-  trade: (r) => r.place === 'market' && /장을 보는|흥정하는/.test(r.task.doing),
-  stroll: (r) => r.place === 'market' && /장터를 거니는/.test(r.task.doing),
-  feast: (r) => r.place === 'market' && /잔치 음식을 먹는/.test(r.task.doing),
-  quarrel: (r, v) => r.place === 'market' && /말다툼하는/.test(r.task.doing) && v.residents[r.task.with].task.with === r.id,
-  makeup: (r, v) => r.place === 'market' && /화해하는/.test(r.task.doing) && v.residents[r.task.with].task.with === r.id,
-  chat: (r) => r.place === 'market' && /장터에서 이야기하는/.test(r.task.doing),
-};
-const good = (word) => ({ 곡식: 'grain', 장작: 'wood', 음식: 'food' })[word];
-
 test('주민이 말하는 이유는 사실이다', () => {
   const villages = [...SEEDS.map((seed) => [seed, {}]), [1, { grainPerHour: 0 }], [2, { woodPerHour: 0 }]];
   for (const [seed, overrides] of villages) {
     const v = createVillage(seed, overrides);
     for (let h = 0; h < HOURS_PER_YEAR / 4; h++) {
-      // 결정은 시각과 시장이 바뀐 뒤 내려지므로, step 직후의 상태가 곧 결정할 때의 상태다
       step(v);
-      for (const r of v.residents) {
-        if (!r.alive) continue;
-        const rule = TRUE_WHEN.find(([pattern]) => pattern.test(r.task.why));
-        assert.ok(rule, `확인할 방법이 없는 이유: ${explain(r)}`);
-        assert.ok(rule[1](v, r, r.task.why.match(rule[0])), `시드 ${seed}, ${v.day}일 ${v.hour}시, ${r.name}: "${explain(r)}"은 사실이 아니다`);
-        assert.ok(DOING[r.task.kind](r, v), `${explain(r)}: 실제로는 ${r.place}에서 ${r.task.kind}`);
-      }
+      checkReasons(v);
     }
   }
 });
@@ -301,6 +223,7 @@ test('같은 일을 두 번 명인으로 이루지 않고, 이미 이룬 꿈을 
     const was = v.residents.map((r) => r.dreamsDone);
     const masters = new Set();
     const events = historyOf(v, HOURS_PER_YEAR, () => v.residents.forEach((r, i) => {
+      was[i] ??= r.dreamsDone;
       if (r.dreamsDone === was[i]) return;
       was[i] = r.dreamsDone;
       const now = { rich: r.money, friends: friendsOf(v, r).length, master: r.jobDays }[r.dream] ?? 0;
@@ -358,7 +281,7 @@ test('첫 엿새 동안에도 시드 30개 모두 결말이 궁금한 일이 있
 
 test('빌린 돈은 약속한 날 정확히 그만큼 돌아가고, 못 갚으면 사이가 나빠진다', () => {
   for (const [money, paid] of [[500, true], [50, false]]) {
-    const v = createVillage(1);
+    const v = createVillage(1, { supportMoney: 1e9, aidMoney: 1e9 }); // 같은 아침에 가족과 이웃이 준 돈과 섞이지 않게
     const [from, to] = v.residents;
     Object.assign(from, { nature: 'proud', task: { kind: 'sleep' }, place: 'home', fatigue: 90 });
     Object.assign(to, { money, task: { kind: 'sleep' }, place: 'home', fatigue: 90 });
@@ -393,14 +316,17 @@ test('잔치 음식값은 잔치를 연 사람이 모두 낸다', () => {
   for (const seed of SEEDS.slice(0, 10)) {
     const v = createVillage(seed, { lendMoney: 1e9 }); // 같은 시각에 오간 빌린 돈과 섞이지 않게
     for (let h = 0; h < HOURS_PER_YEAR / 4; h++) {
-      const before = v.residents.map((r) => ({ money: r.money, food: r.goods.food, kind: r.task.kind }));
+      const before = v.residents.map((r) => ({ money: r.money, food: r.goods.food, kind: r.task.kind, home: r.home }));
       const host = v.feast?.host;
       step(v);
       if (!before.some((r) => r.kind === 'feast')) continue;
       feasts++;
       assert.ok(v.residents[host].money < before[host].money);
       v.residents.forEach((r, i) => {
-        if (before[i].kind === 'feast' && i !== host) assert.deepEqual([r.money, r.goods.food], [before[i].money, before[i].food]);
+        if (before[i]?.kind === 'feast' && i !== host) {
+          const homeMeal = before.some((o) => o.kind === 'eat' && o.home === before[i].home); // 집에 남은 식구가 제 몫을 먹었을 때
+          assert.deepEqual([r.money, homeMeal || r.goods.food], [before[i].money, homeMeal || before[i].food]);
+        }
       });
     }
   }

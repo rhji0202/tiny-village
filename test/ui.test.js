@@ -48,11 +48,12 @@ const shirtPixels = (page, r) =>
     const box = canvas.getBoundingClientRect();
     const scale = canvas.width / box.width;
     const at = window.tinyVillage.whereIs(id);
-    const size = Math.round(18 * scale);
+    const { zoom } = window.tinyVillage.view;
+    const size = Math.round(18 * scale * zoom); // 확대해도 마을의 같은 넓이를 본다
     const { data } = canvas.getContext('2d').getImageData((at.x - box.left) * scale - size / 2, (at.y - box.top) * scale - size / 2, size, size);
     let count = 0;
     for (let i = 0; i < data.length; i += 4) if (color.every((c, k) => data[i + k] === c)) count++;
-    return count / (canvas.width / 320) ** 2; // 화면 크기와 상관없이 원래 그림의 픽셀 수로
+    return count / ((canvas.width / 320) * zoom) ** 2; // 화면 크기와 상관없이 원래 그림의 픽셀 수로
   }, { id: r.id, color: [1, 3, 5].map((i) => parseInt(SHIRTS[r.id][0].slice(i, i + 2), 16)) });
 
 async function tapEveryone(page, { daylight = false } = {}) {
@@ -180,7 +181,9 @@ test('한자리에 머무는 주민은 움직이지 않고, 집에 있는 주민
   const box = await page.locator('#village').boundingBox();
   for (const r of (await state(page)).residents.filter((one) => one.task.kind === 'sleep')) {
     const at = await page.evaluate((id) => window.tinyVillage.whereIs(id), r.id);
-    assert.ok(Math.abs((at.x - box.x) / (box.width / 320) - HOMES[r.id].x * TILE) < 2);
+    // 식구가 여럿이면 집 안에 나란히 있으므로, 자기 집의 벽 안인지를 본다 (집의 너비는 44픽셀)
+    assert.ok(Math.abs((at.x - box.x) / (box.width / 320) - HOMES[r.home].x * TILE) < 22);
+    assert.ok(Math.abs((at.y - box.y) / (box.width / 320) - (HOMES[r.home].y * TILE - 22)) < 22);
   }
   await page.close();
 });
@@ -207,6 +210,29 @@ test('큰 소식은 지도에 뜨고, 지금 궁금한 일을 누르면 그 사�
   await speed(page, 0);
   // 멈춰 두면 잠시 뒤 걷혀 지도를 가리지 않는다
   await toast.waitFor({ state: 'hidden', timeout: 6000 });
+  assert.deepEqual(problems, []);
+  await page.close();
+});
+
+test('세월이 흐르면 아이와 가족이 화면에 보이고, 늘어난 주민도 모두 누를 수 있다', async () => {
+  const { page, problems } = await open(phone(390, 664));
+  await page.locator('#people button', { hasText: '아이' }).first().tap();
+  assert.match(await page.locator('#resident .name').textContent(), /아이, \d+살$/);
+  await page.locator('#details .family button', { hasText: '어머니' }).tap();
+  const mother = (await state(page)).residents.find((r) => r.expecting !== null);
+  assert.equal(await page.locator('#resident .name b').textContent(), mother.name);
+  assert.match(await page.locator('#details .family').textContent(), /남편.*(아들|딸)/);
+  // 태어난 아기가 눈앞에서 목록과 집에 나타난다
+  await speed(page, 'max');
+  await page.waitForFunction(() => document.querySelector('#people').textContent.includes('아기'), null, { timeout: 20000 });
+  // 두 해 남짓 흘러도 목록과 지도가 살아 있는 사람과 맞는다
+  await page.waitForFunction(() => window.tinyVillage.state.day > 600, null, { polling: 500, timeout: 90000 });
+  await speed(page, 0);
+  await page.evaluate(() => scrollTo(0, 0));
+  const living = (await state(page)).residents.filter((r) => r.alive);
+  assert.equal(await page.locator('#people button').count(), living.length);
+  assert.equal(await page.locator('#people-title').textContent(), `주민 ${living.length}명`);
+  assert.equal((await tapEveryone(page)).length, living.length);
   assert.deepEqual(problems, []);
   await page.close();
 });
@@ -280,7 +306,7 @@ test('따라가기 단추는 글자가 바뀌는 동안에도 제자리에 남�
 });
 
 test('결말을 맞혀 보면 점수가 남고, 마을의 역사는 달라지지 않는다', async () => {
-  const { page, problems } = await open(phone(390, 664), '?seed=7');
+  const { page, problems } = await open(phone(390, 664), '?seed=2'); // 둘째 날부터 맞혀 볼 일이 있는 마을
   await speed(page, 10);
   await page.locator('.bet button').first().waitFor({ state: 'visible', timeout: 25000 });
   await speed(page, 0);
@@ -290,7 +316,7 @@ test('결말을 맞혀 보면 점수가 남고, 마을의 역사는 달라지지
   await page.waitForFunction(() => /1번 가운데 [01]번/.test(document.getElementById('score').textContent));
   await speed(page, 0);
   const seen = await state(page);
-  assert.deepEqual(seen, run(createVillage(7), hours(seen)));
+  assert.deepEqual(seen, run(createVillage(2), hours(seen)));
   assert.deepEqual(problems, []);
   await page.close();
 });

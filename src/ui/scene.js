@@ -1,8 +1,8 @@
 // 마을 장면. 마을 상태를 읽어서 그리기만 하고, 상태는 절대 바꾸지 않는다.
-import { bubbles, PERSON, personSheet, SHIRTS, tools } from './people.js';
+import { bubbles, headTop, looksOf, PERSON, personSheet, SHIRTS, stageOf, tools } from './people.js';
 import { canvas, grain, rect } from './pixels.js';
-import { bondOf, isFriend, TALKS } from '../sim/bonds.js';
-import { along, FIELD, HOMES, KITCHEN, MAP, PLAZA, POND, route, spot, STALLS, TABLE, TILE, TREES, WELL } from './places.js';
+import { ageOf, bondOf, housemates, isBaby, isFriend, TALKS } from '../sim/bonds.js';
+import { along, FIELD, GATE, HOMES, KITCHEN, MAP, PLAZA, POND, route, spot, STALLS, TABLE, TILE, TREES, WELL } from './places.js';
 import { crop, drawGoods, ground, HOUSE, house, kitchen, KITCHEN_ART, STALL, stall, TREE, tree, well } from './scenery.js';
 
 const INDOORS = new Set(['sleep', 'eat']);
@@ -33,11 +33,15 @@ export function createScene(village) {
   };
   const sheets = new Map();
   const sheetOf = (r) => {
-    const key = `${r.id}:${r.job}`;
-    if (!sheets.has(key)) sheets.set(key, personSheet(r.id, r.job));
+    const key = lookKey(r);
+    if (!sheets.has(key)) sheets.set(key, personSheet({ ...r, stage: stageOf(ageOf(village, r)), looks: looksOf(village.residents, r) }));
     return sheets.get(key);
   };
+  const lookKey = (r) => `${r.id}:${r.job}:${stageOf(ageOf(village, r))}`;
   const [low, g] = canvas(WORLD.w, WORLD.h);
+
+  /** 집 안에서 하는 일인지. 아기와 앓아누운 사람은 쉴 때도 집 안에 있다 */
+  const indoors = (r) => INDOORS.has(r.task.kind) || (r.task.kind === 'rest' && (r.ill !== null || isBaby(village, r)));
 
   // 화면에만 필요한 것: 이번 1시간 동안 누가 어디에서 어디로 움직이는지
   // 부엌 자리. 길을 나설 때 빈자리를 맡고, 떠날 때까지 지킨다. 남이 오가도 자리를 옮기지 않는다
@@ -55,38 +59,69 @@ export function createScene(village) {
   }
   reserveSeats();
 
+  // 살아 있는 사람마다 하나씩 갖는 번호. 떠난 사람의 번호는 다음 사람이 이어받아, 밭이나 장터의 자리가 모자라지 않는다
+  const slots = new Map();
+  const moves = [];
+  function reserveSlots() {
+    for (const r of village.residents) if (!r.alive) slots.delete(r.id);
+    for (const r of village.residents) {
+      if (!r.alive || slots.has(r.id)) continue;
+      const taken = new Set(slots.values());
+      let slot = 0;
+      while (taken.has(slot)) slot++;
+      slots.set(r.id, slot);
+    }
+  }
+  reserveSlots();
+  const family = (r) => housemates(village, r.home).indexOf(r);
+
+  const weddingDay = () => village.wedding?.day === village.day && village.hour >= village.config.newsHour;
+  const weddingTime = () => weddingDay() && village.residents[village.wedding.pair[0]].task.kind === 'wed';
   const partyDay = () => village.feast?.day === village.day && village.hour >= village.config.newsHour;
   const partyTime = () => partyDay() && village.hour >= village.config.feastStart;
 
   /** 장터에서 이야기하는 짝마다 서로 다른 자리를 준다 */
   const place = (r) => {
-    if (r.place === 'kitchen') return spot(r, r.task.kind, seats.get(r.id) ?? 0);
+    const slot = slots.get(r.id) ?? 0;
+    if (r.place === 'kitchen') return spot(r, r.task.kind, seats.get(r.id) ?? 0, slot);
+    if (r.place === 'home') return spot(r, r.task.kind, family(r), slot);
+    if (r.task.kind === 'wed') return spot(r, 'wed', village.wedding.pair.indexOf(r.id), slot);
     const pairs = village.residents.filter((o) => o.alive && TALKS.has(o.task.kind) && o.id < o.task.with).map((o) => o.id);
     const talking = TALKS.has(r.task.kind);
-    return spot(r, talking ? (partyTime() ? 'party' : 'chat') : r.task.kind, talking ? pairs.indexOf(Math.min(r.id, r.task.with)) : 0);
+    return spot(r, talking ? (partyTime() ? 'party' : weddingTime() ? 'guest' : 'chat') : r.task.kind, talking ? pairs.indexOf(Math.min(r.id, r.task.with)) : 0, slot);
   };
-  const moves = village.residents.map((r) => {
-    const here = place(r);
-    return { points: [here], end: here, walking: false, inside: INDOORS.has(r.task.kind) };
-  });
+  /** 새로 태어난 아이는 집에서, 이웃 마을에서 온 사람은 길목에서 나타난다 */
+  function welcome(r) {
+    const here = r.id >= village.config.startFolk.length && !r.parents.length ? GATE : place(r);
+    moves[r.id] = { points: [here], end: here, walking: false, inside: indoors(r) };
+  }
+  village.residents.forEach(welcome);
 
   /** 오는 길을 보여 주지 않고 모두를 지금 있는 곳에 세운다 (최대 속도) */
   function settle() {
     reserveSeats();
-    for (const r of village.residents) moves[r.id].end = r.task.kind === 'walk' ? spot(r) : place(r);
+    reserveSlots();
+    for (const r of village.residents) {
+      if (!r.alive) continue;
+      if (!moves[r.id]) welcome(r);
+      moves[r.id].end = r.task.kind === 'walk' ? spot(r, 'rest', r.place === 'home' ? family(r) : 0, slots.get(r.id)) : place(r);
+    }
     plan();
   }
 
   /** 새로운 1시간이 시작될 때마다 부른다 */
   function plan() {
     reserveSeats();
+    reserveSlots();
     for (const r of village.residents) {
+      if (!r.alive) continue;
+      if (!moves[r.id]) welcome(r);
       const m = moves[r.id];
       const walking = r.task.kind === 'walk';
-      const target = walking ? spot({ ...r, place: r.task.to }, 'rest', seats.get(r.id)) : place(r);
+      const target = walking ? spot({ ...r, place: r.task.to }, 'rest', r.task.to === 'home' ? family(r) : seats.get(r.id), slots.get(r.id)) : place(r);
       m.points = route(m.end, target);
       m.walking = walking;
-      m.inside = INDOORS.has(r.task.kind);
+      m.inside = indoors(r);
       m.end = target;
     }
   }
@@ -109,7 +144,7 @@ export function createScene(village) {
     const { kind } = r.task;
     const working = kind === 'work' && !p.moving;
     let { dir } = p;
-    if (!p.moving) dir = TALKS.has(kind) ? (r.id < r.task.with ? 'right' : 'left') : kind === 'feast' ? (r.id % 2 ? 'up' : 'down') : kind === 'trade' ? 'up' : working && r.job !== 'farmer' ? 'up' : 'down';
+    if (!p.moving) dir = TALKS.has(kind) ? (r.id < r.task.with ? 'right' : 'left') : kind === 'feast' ? (r.id % 2 ? 'up' : 'down') : kind === 'trade' ? 'up' : kind === 'wed' ? (r.id === village.wedding.pair[0] ? 'right' : 'left') : working && r.job !== 'farmer' ? 'up' : 'down';
     const step = p.moving ? [1, 0, 2, 0][Math.floor(clock * 9 + r.id) % 4] : 0;
 
     g.fillStyle = 'rgba(30,30,20,0.25)';
@@ -122,8 +157,8 @@ export function createScene(village) {
       g.ellipse(x, y, 9.5, 4.5, 0, 0, Math.PI * 2);
       g.stroke();
     }
-    const lively = working || ((kind === 'quarrel' || kind === 'feast') && !p.moving);
-    const top = y - PERSON.foot + (lively ? (Math.floor(clock * (kind === 'quarrel' ? 7 : 3) + r.id) % 2) : 0);
+    const lively = working || ((kind === 'quarrel' || kind === 'feast' || kind === 'play') && !p.moving);
+    const top = y - PERSON.foot + (lively ? (Math.floor(clock * (kind === 'quarrel' || kind === 'play' ? 7 : 3) + r.id) % 2) : 0);
     // 팔러 가는 길이면 짐을 진다
     const load = Object.keys(SACK).filter((k) => k !== 'food' || r.job === 'cook').find((k) => r.goods[k] >= 3);
     const carry = p.moving && (r.task.to === 'market' || r.place === 'market') && load && r.job !== 'cook' ? load : null;
@@ -154,16 +189,26 @@ export function createScene(village) {
     if (kind === 'sleep' && p.inside) icon = 'sleep';
     else if (r.hunger >= village.config.hungerCritical && kind !== 'eat') icon = 'hungry';
     else if (kind === 'quarrel') icon = 'angry';
-    else if (kind === 'makeup') icon = 'heart';
+    else if (kind === 'makeup' || kind === 'wed') icon = 'heart';
     else if (kind === 'chat' && !p.moving && isFriend(bondOf(village, r.id, r.task.with))) icon = 'heart';
     else if (kind === 'chat' && Math.floor(clock / 1.3 + (r.id < r.task.with ? 0 : 1)) % 2) icon = 'talk';
     else if (r.mulling && Math.floor(clock / 2 + r.id) % 3 === 0) icon = 'think';
+    else if (r.ill) icon = 'ill';
     else if (kind === 'trade' && !p.moving) icon = 'coin';
     else if (kind === 'eat' && p.inside) icon = 'hungry';
     if (!icon) return;
     const lift = Math.round(Math.sin(clock * 2 + r.id));
-    const y = p.inside ? p.y * TILE - 56 : p.y * TILE - PERSON.foot - 14;
-    g.drawImage(art.bubbles[icon], Math.round(p.x * TILE) - 6, Math.round(y) + lift);
+    const y = p.inside ? p.y * TILE - 56 : p.y * TILE - PERSON.foot - 14 + headTop(stageOf(ageOf(village, r))) - 2;
+    const [dx] = p.inside ? bed(r) : [0];
+    g.drawImage(art.bubbles[icon], Math.round(p.x * TILE + dx) - 6, Math.round(y) + lift);
+  }
+
+  /** 집 안에서 이 식구를 가리키는 자리 (집 한가운데에서 떨어진 픽셀). 한집 식구를 따로 누를 수 있게 한다 */
+  function bed(r) {
+    const mates = housemates(village, r.home);
+    const i = mates.indexOf(r);
+    const columns = Math.min(3, mates.length);
+    return [((i % columns) - (columns - 1) / 2) * 13, Math.floor(i / columns) * 11 - (mates.length > 3 ? 5 : 0)];
   }
 
   const awakeAtHome = (r, t) => r.alive && locate(r, t).inside && r.task.kind !== 'sleep';
@@ -202,6 +247,18 @@ export function createScene(village) {
     }
   }
 
+  /** 혼례 날의 꽃 문. 그 아래에 두 사람이 선다 */
+  function arch() {
+    const [x, y] = [10 * TILE, 13 * TILE];
+    for (const side of [-22, 20]) rect(g, '#7a5334', x + side, y - 30, 3, 32);
+    for (let i = 0; i <= 14; i++) {
+      const at = Math.round(x - 21 + i * 3);
+      const up = Math.round(y - 30 - Math.sin((i / 14) * Math.PI) * 9);
+      rect(g, '#4f8a3d', at - 1, up, 5, 4);
+      rect(g, ['#f4a6b8', '#fff6d8', '#e0607a'][i % 3], at, up + (i % 2), 3, 3);
+    }
+  }
+
   /** 장터 위에 걸린 잔치 등불 */
   function lanterns(clock) {
     const [x, y, w] = [Math.round(PLAZA.x * TILE), Math.round(PLAZA.y * TILE) - 8, Math.round(PLAZA.w * TILE)];
@@ -233,18 +290,25 @@ export function createScene(village) {
     const add = (y, paint) => things.push({ y, paint });
     TREES.forEach(([x, y], i) => add(y * TILE, () => g.drawImage(art.trees[y > 5 && i % 2 ? 1 : i % 3 === 1 ? 2 : 0], Math.round(x * TILE - TREE.w / 2), Math.round(y * TILE - TREE.foot))));
     HOMES.forEach((h, i) => {
-      const r = residents[i];
+      const folk = housemates(village, i);
       const [x, y] = [Math.round(h.x * TILE - HOUSE.w / 2), Math.round(h.y * TILE - HOUSE.foot)];
       add(h.y * TILE - 2, () => {
         g.drawImage(art.houses[i], x, y);
-        const lit = r && awakeAtHome(r, t);
+        const lit = folk.some((r) => awakeAtHome(r, t));
         for (const [wx, wy] of HOUSE.windows) {
           rect(g, lit ? '#ffdf82' : '#4f6b7c', x + wx, y + wy, 5, 5);
           rect(g, lit ? '#fff3c0' : '#7895a5', x + wx, y + wy, 2, 2);
           rect(g, '#5e3d25', x + wx + 2, y + wy, 1, 5);
         }
-        if (r && !r.alive) rect(g, '#5b4a3c', x + 18, y + 28, 8, 15);
-        if (lit && r.task.kind === 'eat') smoke(x + HOUSE.chimney[0], y, clock, i);
+        if (!folk.length) {
+          // 빈집: 문과 창에 널을 댄다
+          rect(g, '#5b4a3c', x + 18, y + 28, 8, 15);
+          for (const [px, py, w] of [[16, 31, 12], [16, 37, 12], [8, 33, 8], [29, 33, 8]]) {
+            rect(g, '#a5845c', x + px, y + py, w, 2);
+            rect(g, '#7a5f40', x + px, y + py + 2, w, 1);
+          }
+        }
+        if (folk.some((r) => r.task.kind === 'eat' && awakeAtHome(r, t))) smoke(x + HOUSE.chimney[0], y, clock, i);
       });
     });
     {
@@ -285,6 +349,10 @@ export function createScene(village) {
       add(TABLE.y * TILE, () => table(village.hour >= config.feastStart - 1));
       add(PLAZA.y * TILE + 70, () => lanterns(clock));
     }
+    if (weddingDay()) {
+      if (!party) add(PLAZA.y * TILE + 70, () => lanterns(clock));
+      add(12.9 * TILE, arch);
+    }
     for (const r of people) add(locate(r, t).y * TILE, () => person(r, t, clock, r.id === selectedId));
     const gloom = showNight ? darkness(village.hour + t) : 0;
     extra?.critters.place(add, g, clock, gloom > 0.6);
@@ -296,7 +364,7 @@ export function createScene(village) {
       g.fillStyle = `rgba(24,28,78,${0.56 * night})`;
       g.fillRect(0, 0, WORLD.w, WORLD.h);
       g.globalCompositeOperation = 'lighter';
-      HOMES.forEach((h, i) => residents[i] && awakeAtHome(residents[i], t) && glow(h.x * TILE, h.y * TILE - 10, 30, 0.5 * night));
+      HOMES.forEach((h, i) => housemates(village, i).some((r) => awakeAtHome(r, t)) && glow(h.x * TILE, h.y * TILE - 10, 30, 0.5 * night));
       if (party) for (let i = 0; i < 8; i++) glow(PLAZA.x * TILE + 10 + i * 20, PLAZA.y * TILE, 24, 0.5 * night);
       for (const s of STALLS) glow(s.x * TILE, s.y * TILE - 14, 34, 0.34 * night);
       if (people.some((r) => r.job === 'cook' && r.task.kind === 'work')) glow(KITCHEN.x * TILE - 13, KITCHEN.y * TILE - 6, 34, 0.5 * night);
@@ -311,11 +379,13 @@ export function createScene(village) {
   /** 주민을 누르는 자리의 중심 (월드 픽셀). 집 안이면 집 한가운데 */
   function center(r, t) {
     const p = locate(r, t);
-    return { x: p.x * TILE, y: p.y * TILE - (p.inside ? 22 : 11), inside: p.inside };
+    const [dx, dy] = p.inside ? bed(r) : [0, 0];
+    const tall = { small: 7, teen: 9 }[stageOf(ageOf(village, r))] ?? 11; // 몸 한가운데의 높이
+    return { x: p.x * TILE + dx, y: p.y * TILE - (p.inside ? 22 : tall) + dy, tall, inside: p.inside };
   }
 
-  /** (x, y)에서 reach 안에 있는 가장 가까운 주민 */
-  function pick(x, y, t, reach) {
+  /** (x, y)에서 reach 안에 있는 가장 가까운 주민. 이미 고른 사람의 집을 다시 누르면 다음 식구를 고른다 */
+  function pick(x, y, t, reach, selectedId = null) {
     let best = null;
     for (const r of village.residents) {
       if (!r.alive) continue;
@@ -323,14 +393,16 @@ export function createScene(village) {
       const d = Math.hypot(c.x - x, c.y - y);
       if (d <= Math.max(reach, c.inside ? 20 : 0) && (!best || d < best.d)) best = { r, d };
     }
-    return best?.r ?? null;
+    if (!best || best.r.id !== selectedId || !locate(best.r, t).inside) return best?.r ?? null;
+    const mates = housemates(village, best.r.home).filter((r) => locate(r, t).inside);
+    return mates[(mates.indexOf(best.r) + 1) % mates.length];
   }
 
   function portrait(r) {
     const [img, p] = canvas(16, 16);
-    p.drawImage(sheetOf(r).down[0], 0, -2);
+    p.drawImage(sheetOf(r).down[0], 0, -headTop(stageOf(ageOf(village, r))));
     return img.toDataURL();
   }
 
-  return { partyTime, plan, settle, draw, pick, center, portrait, shirt: (r) => SHIRTS[r.id % SHIRTS.length][0] };
+  return { lookKey, weddingTime, partyTime, plan, settle, draw, pick, center, portrait, shirt: (r) => SHIRTS[r.id % SHIRTS.length][0] };
 }

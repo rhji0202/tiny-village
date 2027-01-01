@@ -1,0 +1,16 @@
+{
+  "name": "tiny-village",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "주민들이 스스로 먹고, 일하고, 거래하며 살아가는 브라우저 시뮬레이션",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test test/sim.test.js",
+    "test:mutants": "node scripts/mutants.mjs",
+    "report": "node scripts/report.mjs",
+    "verify": "npm test && npm run test:mutants && npm run report"
+  }
+}

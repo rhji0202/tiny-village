@@ -297,7 +297,7 @@ function feastMorning(v) {
 /** 잔치가 끝나는 시각에 부른다 */
 function feastOver(v) {
   const c = v.config;
-  const { host: id, guests, skip } = v.feast;
+  const { host: id, guests, skip, ate } = v.feast;
   const host = v.residents[id];
   const came = guests.filter((g) => g !== id).map((g) => v.residents[g]);
   const absent = skip.map((g) => v.residents[g]).filter((r) => r.alive);
@@ -305,6 +305,10 @@ function feastOver(v) {
   const tail = absent.length ? ` 앙숙인 ${josa(absent[0].name, '은/는')} 끝내 오지 않았습니다.` : brave.length ? ` 앙숙인 ${brave[0].name}도 왔습니다.` : '';
   v.feast = null;
   v.nextFeast = v.day + c.feastGap;
+  if (!ate.length) {
+    log(v, 'feast', `${host.name}의 잔치는 음식을 차리지 못하고 끝났습니다.`, id);
+    return;
+  }
   log(v, 'feast', came.length ? `${host.name}의 잔치에 손님 ${came.length}명이 모였습니다.${tail}` : `${host.name}의 잔치에 아무도 오지 않았습니다.${tail}`, id);
   for (const r of came) if (r.alive) shift(v, host, r, c.feastWarmth);
   if (!came.length || host.dream !== 'feast') return;

@@ -174,7 +174,9 @@ function trade(v, r) {
     for (let i = 0; i < count; i++) if (!sellOne(v, r, good)) break;
   }
   while (r.goods.food < mealsToKeep(v, r) && canBuy(v, r, 'food')) buyOne(v, r, 'food');
-  if (r.job === 'cook' && !isResting(v, r)) buyInputs(v, r);
+  // 잔치를 여는 날에는 음식값을 재료에 쓰지 않는다
+  const saving = v.feast?.host === r.id && v.feast.day === v.day;
+  if (r.job === 'cook' && !isResting(v, r) && !saving) buyInputs(v, r);
 }
 
 /** 며칠 치 재료를, 남는 장사일 때만, 밥값은 남겨 두고 산다 */

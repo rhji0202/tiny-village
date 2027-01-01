@@ -120,6 +120,8 @@ button[aria-pressed="true"] { background: var(--gold); color: var(--ink); }
   .speeds button { padding: 0; font-size: 14px; }
   .map { width: min(100%, calc((100vh - 90px) * 0.8)); width: min(100%, calc((100svh - 90px) * 0.8)); }
   #resident { bottom: auto; border-radius: 0 0 12px 12px; }
+  #toast { inset: 3px 3px auto; padding: 2px 6px 2px 4px; font-size: 12px; line-height: 1.25; }
+  #toast img { width: 16px; height: 16px; }
 }
 @media (min-width: 820px) and (min-height: 501px), (min-width: 820px) and (orientation: portrait) {
   main { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 20px; padding: 16px 20px; }

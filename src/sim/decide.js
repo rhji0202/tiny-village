@@ -59,6 +59,7 @@ function shortInput(v, r) {
 /** 재료를 사러 갈 만한지. 안 되면 그 까닭을 돌려준다. */
 export function inputPlan(v, r) {
   const { recipe } = v.config;
+  if (v.feast?.host === r.id && v.feast.day === v.day) return { ok: false, why: '오늘 잔치에 쓸 돈을 아끼려고' };
   let cost = 0;
   for (const g of ['grain', 'wood']) {
     const need = Math.max(0, recipe[g] - r.goods[g]);

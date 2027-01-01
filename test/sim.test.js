@@ -134,6 +134,7 @@ const TRUE_WHEN = [
   [/^사람들 얼굴이 보고 싶어서/, (v, r) => r.outing],
   [/^잔치를 여는 날이라서/, (v, r) => v.feast.host === r.id && v.feast.day === v.day],
   [/^(.+)의 잔치에 초대받아서/, (v, r, m) => v.residents[v.feast.host].name === m[1] && v.feast.day === v.day && !v.feast.skip.includes(r.id)],
+  [/^오늘 잔치에 쓸 돈을 아끼려고/, (v, r) => r.job === 'cook' && v.feast.host === r.id && v.feast.day === v.day],
   [/^앙숙 (.+)의 잔치에 가기 싫어서/, (v, r, m) => v.residents[v.feast.host].name === m[1] && v.feast.day === v.day && bondOf(v, r.id, v.feast.host).score < 0],
   [/^빌려준 돈을 아직 못 받아서/, (v, r) => v.debts.some((d) => d.from === r.id && d.to === r.task.with && d.late > 0)],
   [/^빌린 돈을 재촉받아서/, (v, r) => v.debts.some((d) => d.to === r.id && d.from === r.task.with && d.late > 0)],
@@ -319,7 +320,12 @@ test('잔치 이야기는 사실이다: 안 왔다는 앙숙은 장터에 없었
     const v = createVillage(seed);
     let present = new Set();
     let eating = [];
-    historyOf(v, HOURS_PER_YEAR / 2, () => {
+    let ate = 0;
+    historyOf(v, HOURS_PER_YEAR, () => {
+      for (const e of v.events.slice(-4)) {
+        if (e.day === v.day && e.hour === v.hour && /손님 \d+명이 모였/.test(e.text)) assert.ok(ate > 0, `시드 ${seed}, ${v.day}일: 음식 없는 잔치를 치렀다고 한다`);
+      }
+      ate = v.feast?.ate.length ?? 0;
       if (v.hour === 17) present = new Set();
       if (v.hour === 17 || v.hour === 18) for (const r of v.residents) if (r.place === 'market') present.add(r.name);
       for (const [id, meals] of eating) assert.ok(v.residents[id].ateToday > meals, `시드 ${seed}, ${v.day}일: 먹는다고 했지만 먹지 못했다`);

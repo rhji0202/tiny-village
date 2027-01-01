@@ -178,7 +178,9 @@ function work(v, r) {
 }
 
 function trade(v, r) {
+  const forPorridge = wantsGrain(v, r); // 죽 쑬 곡식을 사러 온 사람은 가진 곡식을 팔지 않는다
   for (const [good, count] of wantsToSell(v, r)) {
+    if (good === 'grain' && forPorridge) continue;
     for (let i = 0; i < count; i++) if (!sellOne(v, r, good)) break;
   }
   while (homeFood(v, r) < mealsToKeep(v, r) && canBuy(v, r, 'food')) buyOne(v, r, 'food');

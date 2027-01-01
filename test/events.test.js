@@ -96,7 +96,13 @@ test('식구가 곡식을 하나씩만 가졌어도 모아서 죽을 쑤고, 하
   a.goods.grain = 1;
   a.money = sellPrice(v, 'grain') + 2;
   assert.ok(wantsGrain(v, a));
-  a.goods.grain = 0;
+  // 장터에서 가진 하나를 먼저 팔아 버리지 않는다
+  Object.assign(a, { job: 'woodcutter', place: 'market', task: { kind: 'trade', why: '시험', doing: '시험' } });
+  Object.assign(v.market.stock, { food: 0, grain: 50 });
+  a.money = sellPrice(v, 'grain') + 2;
+  step(v);
+  assert.ok(a.goods.grain >= 2);
+  Object.assign(a, { goods: { grain: 0, wood: 0, food: 0 }, money: 20 });
   assert.ok(!wantsGrain(v, a));
 });
 
@@ -169,6 +175,7 @@ test('이미 답이 나온 일은 더 묻지 않고, 간직한 물건은 물려�
     step(v);
     const t = trouble(v);
     const asked = openQuestions(v).map((q) => q.text).join('\n');
+    if (t?.kind === 'plague') assert.equal(openQuestions(v).filter((q) => q.who === openQuestions(v)[0].who && ['ill', 'plague'].includes(q.kind)).length, 1, '같은 것을 두 번 묻는다');
     const where = `${v.day}일 ${v.hour}시`;
     if (t?.kind === 'plague' && t.sick.length >= t.folk * v.config.plagueGuess) assert.doesNotMatch(asked, /명에게까지 번질까요/, where);
     if (t?.kind === 'famine' && t.peak >= v.config.famineGuess) assert.doesNotMatch(asked, /냥까지 (곡식값이 )?오를까요/, where);

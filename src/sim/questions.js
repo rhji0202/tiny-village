@@ -42,7 +42,7 @@ export function openQuestions(v) {
   }
   const single = [];
   for (const r of alive(v)) {
-    if (r.ill) out.push({ rank: 0.7, kind: 'ill', who: r.id, text: `앓아누운 ${ageOf(v, r)}살 ${josa(r.name, '은/는')} 다시 일어날까요?` });
+    if (r.ill && !out.some((q) => q.kind === 'plague' && q.who === r.id)) out.push({ rank: 0.7, kind: 'ill', who: r.id, text: `앓아누운 ${ageOf(v, r)}살 ${josa(r.name, '은/는')} 다시 일어날까요?` });
     if (r.expecting !== null) {
       const days = r.expecting - v.day;
       const first = childrenOf(v, r).length === 0;

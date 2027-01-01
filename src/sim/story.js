@@ -4,6 +4,7 @@ import { buyOne, buyPrice, priceAt } from './market.js';
 import { chance, nextRandom, randInt, shuffled } from './rng.js';
 import { bondOf, canMarry, childrenOf, dreamProgress, foesOf, homeFood, housemates, isBaby, isChild, isFriend, isIll, kinship, kinWord, NATURES, setBond } from './bonds.js';
 import { trouble } from './events.js';
+import { record } from './history.js';
 import { GOODS, JOBS, josa } from './words.js';
 
 export function log(v, kind, text, who = null, other = null) {
@@ -279,7 +280,10 @@ function checkDream(v, r) {
     master: `${josa(r.name, '이/가')} ${goal}일 동안 한길을 걸어 ${JOBS[r.job].name} 명인이 되었습니다.`,
   }[r.dream];
   log(v, 'dream', made, r.id);
-  if (r.dream === 'master') r.master = r.job;
+  if (r.dream === 'master') {
+    r.master = r.job;
+    record(v, 'master', r.id, { job: r.job });
+  }
   fulfil(v, r);
 }
 
@@ -354,6 +358,7 @@ function feastOver(v) {
     return;
   }
   log(v, 'feast', came.length ? `${host.name}의 잔치에 손님 ${came.length}명이 모였습니다.${tail}` : `${host.name}의 잔치에 아무도 오지 않았습니다.${tail}`, id);
+  if (came.length) record(v, 'feast', id, { guests: came.length });
   for (const r of came) shift(v, host, r, c.feastWarmth);
   if (!came.length || host.dream !== 'feast') return;
   log(v, 'dream', `${josa(host.name, '이/가')} 잔치를 여는 꿈을 이뤘습니다.`, id);

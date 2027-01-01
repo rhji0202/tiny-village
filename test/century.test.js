@@ -46,3 +46,11 @@ test('먹지 못하거나 자지 못한 날은 드물고, 모두 이유가 남�
   assert.ok(r.missed.every((m) => /: ./.test(m)), seed);
   assert.ok(r.missed.length <= 36, `${seed}: ${r.missed.length}일`); // 100년 36,000일 가운데 0.1%
 }));
+test('역사책에 100년 동안의 큰 사건이 빠짐없이 남고, 장마다 읽을 만한 만큼의 큰 사건이 있다', () => every(({ book }, seed) => {
+  assert.deepEqual(book.wrong, [], seed);
+  assert.equal(book.years, 100);
+  assert.equal(book.chapters.length, 10);
+  for (const c of book.chapters) assert.ok(c.big >= 1 && c.big <= 20, `${seed}: ${c.name}에 큰 사건 ${c.big}개`);
+  assert.ok(new Set(book.chapters.map((c) => c.name)).size >= 3, `${seed}: 시대 이름이 다 비슷하다`);
+  assert.ok(book.ms < 200, `${seed}: 역사책을 엮는 데 ${book.ms.toFixed(0)}ms`);
+}));

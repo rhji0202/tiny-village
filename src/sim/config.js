@@ -272,6 +272,11 @@ export const DEFAULT_CONFIG = {
   newsHour: 9, // 빚을 갚고 잔치를 알리는 시각
   maxEvents: 120,
 
+  // 역사책: 10년 동안 평소에 생기는 횟수. 이보다 eraStands배 넘게 많았던 일이 그 시대의 이름이 된다.
+  // 혼례는 평소 1.2번이지만, 두 번으로 시대의 이름이 되지는 않게 높여 둔다
+  eraUsual: { famine: 2, plague: 2, birth: 2, death: 2, wedding: 1.6, feast: 5.5, master: 2.2 },
+  eraStands: 1.4,
+
   // 마을 소식이 되는 기준 (기준가의 배수)
   news: { high: 1.45, low: 0.62, calm: [0.85, 1.25], restock: 0.33, richerBy: 1.1, restAfterDays: 30 },
   goodPrice: 1.25, // 이유를 말할 때 '값이 좋다'고 느끼는 기준

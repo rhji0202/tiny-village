@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { serve } from '../scripts/serve.mjs';
+import { historyBook } from '../src/sim/history.js';
 import { createVillage, explain, run } from '../src/sim/village.js';
 import { SHIRTS } from '../src/ui/people.js';
 import { HOMES, route, TILE } from '../src/ui/places.js';
@@ -264,6 +265,57 @@ test('상인을 구경하는 주민을 누를 수 있고, 흉년이 들면 날�
     assert.deepEqual(problems, []);
     await page.close();
   }));
+});
+
+test('역사책을 펼치면 연표가 보이고, 100년까지 넘기면 화면 없이 돌린 100년과 같은 역사가 적힌다', async () => {
+  const { page, problems } = await open(phone(390, 664));
+  const book = page.locator('#book');
+  await page.locator('#open-book').tap();
+  assert.match(await page.locator('#book-title').textContent(), /첫해/);
+  // 펼친 동안 마을은 멈춰 있다
+  const opened = hours(await state(page));
+  await page.waitForTimeout(2500);
+  assert.equal(hours(await state(page)), opened);
+  // 넘기다 멈추면 거기까지의 역사가 보인다
+  await page.locator('#skip-century').tap();
+  await page.waitForFunction(() => window.tinyVillage.state.day > 1000, null, { polling: 200, timeout: 60000 });
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'skip-stop');
+  await page.locator('#skip-stop').tap();
+  await page.locator('#skip-century').waitFor({ state: 'visible' });
+  assert.ok((await state(page)).day < 36001);
+  await page.locator('#skip-century').tap();
+  await page.waitForFunction(() => document.getElementById('book-title').textContent === '마을 100년의 역사' && document.getElementById('skipping').hidden, null, { polling: 500, timeout: 240000 });
+  const seen = await state(page);
+  assert.equal(seen.day, 36001);
+  const expected = historyBook(run(createVillage(1), hours(seen)));
+  assert.equal(await page.locator('#book-summary').textContent(), expected.summary);
+  assert.equal(await page.locator('#book-lines section').count(), 10);
+  const lines = () => page.locator('#book-lines li > span').allTextContents();
+  assert.deepEqual(await lines(), expected.lines.filter((e) => e.big).map((e) => e.text));
+  if (process.env.SHOTS) {
+    mkdirSync(process.env.SHOTS, { recursive: true });
+    await page.screenshot({ path: `${process.env.SHOTS}/history.png` });
+  }
+  await page.locator('[data-lines="all"]').tap();
+  assert.deepEqual(await lines(), expected.lines.map((e) => e.text));
+  // 그래프의 한가운데를 누르면 그해의 주민 수를 알려 준다
+  await page.locator('#book-chart svg').tap();
+  const [, folk, year] = (await page.locator('#book-point').textContent()).match(/^(\d+)명 (\d+)년/);
+  assert.equal(Number(folk), expected.folk[year - 1].count);
+  assert.ok(await book.evaluate((box) => box.scrollWidth <= box.clientWidth), '가로로 넘친다');
+  // 닫으면 마을은 그날부터 다시 흐르고, 주민을 모두 누를 수 있다
+  await page.locator('#book-close').tap();
+  await page.waitForTimeout(100);
+  assert.ok(await page.locator('#toast').isHidden(), '건너뛰기 전의 소식이 지도에 남아 있다');
+  await speed(page, 0);
+  await page.evaluate(() => scrollTo(0, 0));
+  await page.waitForTimeout(100);
+  assert.equal((await tapEveryone(page)).length, seen.residents.filter((r) => r.alive).length);
+  await speed(page, 1);
+  const before = hours(await state(page));
+  await page.waitForFunction((was) => (window.tinyVillage.state.day - 1) * 24 + window.tinyVillage.state.hour > was + 8, before, { polling: 200, timeout: 20000 });
+  assert.deepEqual(problems, []);
+  await page.close();
 });
 
 /** 지금 지도가 얼마나 확대되어 있는지. 두 집 사이의 화면 거리로 잰다 */

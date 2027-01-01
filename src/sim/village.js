@@ -34,6 +34,7 @@ export function createVillage(seed = 1, overrides = {}) {
     trials: [], // 마을이 겪은 흉년과 돌림병. 마지막 것의 recovered가 null이면 아직 겪는 중이다
     trader: null, // 마을에 와 있는 떠돌이 상인
     next: null, // 다음 사건이 올 날
+    chronicle: [], // 역사책에 남길 혼례, 잔치, 명인. 소식과 달리 지워지지 않는다
   };
   v.next = foretell(v);
   for (const good of Object.keys(GOODS)) {

@@ -2,6 +2,8 @@
 import { parentPort } from 'node:worker_threads';
 import { createVillage, explain, step, totalMoney } from '../src/sim/village.js';
 import { HOURS_PER_YEAR } from '../src/sim/config.js';
+import { historyBook } from '../src/sim/history.js';
+import { createWitness } from './witness.js';
 
 const YEARS = 100;
 
@@ -13,6 +15,7 @@ function generation(v, r, memo = new Map()) {
 parentPort.on('message', (seed) => {
   const v = createVillage(seed);
   const money = totalMoney(v);
+  const witness = createWitness(v);
   const started = performance.now();
   const births = [0]; // 아기가 태어난 해. 가장 긴 공백을 재려고 처음과 끝을 함께 둔다
   const still = [];
@@ -21,6 +24,7 @@ parentPort.on('message', (seed) => {
   for (let h = 0; h < YEARS * HOURS_PER_YEAR && problems.length < 5; h++) {
     const before = v.residents.map((r) => ({ kind: r.task.kind, hunger: r.hunger }));
     step(v);
+    witness.look();
     const where = `${v.day}일 ${v.hour}시`;
     if (totalMoney(v) !== money) problems.push(`${where}: 돈의 총합이 달라졌다`);
     let living = 0;
@@ -39,7 +43,11 @@ parentPort.on('message', (seed) => {
     for (; known < v.residents.length; known++) if (v.residents[known].parents.length) births.push(h / HOURS_PER_YEAR);
   }
   const alive = v.residents.filter((r) => r.alive);
+  const opened = performance.now();
+  const book = historyBook(v);
+  const pages = { ms: performance.now() - opened, wrong: [...witness.disagreements(), ...witness.falseLegends()], years: book.passed, chapters: book.chapters.filter((c) => c.done).map((c) => ({ name: c.name, big: c.lines.filter((e) => e.big).length })), lines: book.lines.length };
   parentPort.postMessage({
+    book: pages,
     seed, problems, fewest, most,
     trials: v.trials.map(({ kind, start, until, recovered, sick, dead }) => ({ kind, late: recovered === null ? null : recovered - (kind === 'plague' ? start : until), sick: sick.length, dead })),
     births: births.length - 1,

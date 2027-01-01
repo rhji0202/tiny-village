@@ -65,7 +65,7 @@ export function inputPlan(v, r) {
     cost += need * buyPrice(v, g);
   }
   if (r.money < cost) return { ok: false, why: '재료 살 돈이 모자라서' };
-  if (r.goods.food >= 2 && !cookingPays(v)) return { ok: false, why: '재료값이 비싸 요리해도 남는 게 없어서' };
+  if (r.goods.food >= v.config.mealsPerDay && !cookingPays(v)) return { ok: false, why: '재료값이 비싸 요리해도 남는 게 없어서' };
   return { ok: true };
 }
 
@@ -74,8 +74,8 @@ const shop = (r, why) => at(r, 'market', why, task('trade', why, '장을 보는 
 const sell = (r, why) => at(r, 'market', why, task('trade', why, '시장에서 흥정하는 중'));
 
 export const hoursToWork = (v, r) => r.workHours + (isPoor(v, r) ? v.config.poorExtraHours : 0);
-/** 쉬기로 한 날이라도 돈이 목표 아래로 내려가면 다시 일한다 */
-export const isResting = (r) => r.dayOff && r.money >= r.comfort;
+/** 쉬기로 한 날이라도 돈이 꽤 줄면 다시 일한다 */
+export const isResting = (v, r) => r.dayOff && r.money >= r.comfort * v.config.restUntil;
 
 const sleepWhy = (r, hour) => (hour >= r.bedtime || hour < 4 ? '밤이 깊어서' : isNight(r, hour) ? '아직 이른 새벽이라' : '아직 피곤이 덜 풀려서');
 
@@ -121,7 +121,7 @@ export function decide(v, r) {
     if (canShop) return shop(r, '배가 고픈데 집에 음식이 없어서');
     // 가진 것을 팔면 한 끼를 살 수 있을 때
     const worth = selling.reduce((sum, [good, n]) => sum + n * sellPrice(v, good), r.money);
-    if (inStock && selling.length && worth * 0.9 >= foodPrice) return sell(r, '음식 살 돈을 마련하려고');
+    if (inStock && selling.length && worth * c.sellMargin >= foodPrice) return sell(r, '음식 살 돈을 마련하려고');
   }
 
   // 시장에 온 김에 볼일을 마친다
@@ -137,7 +137,7 @@ export function decide(v, r) {
   let idleWhy = null;
   if (workTime && r.workedToday < hoursToWork(v, r)) {
     const made = JOBS[r.job].makes;
-    if (isResting(r)) idleWhy = '돈이 넉넉해서';
+    if (isResting(v, r)) idleWhy = '돈이 넉넉해서';
     else if (r.goods[made] >= c.storeLimit) idleWhy = `창고에 ${GOODS[made]} ${r.goods[made]}개가 쌓여서`;
     else if (r.job === 'cook' && !hasInputs(v, r)) {
       const plan = inputPlan(v, r);
@@ -176,7 +176,7 @@ function workReason(v, r, made) {
 }
 
 const hungryWhy = (v, r) =>
-  v.market.stock.food === 0 ? '배가 고프지만 시장에 음식이 없어서' : r.money < buyPrice(v, 'food') ? '배가 고프지만 음식 살 돈이 없어서' : '배가 고프지만 너무 늦은 시간이라';
+  v.market.stock.food === 0 ? '배가 고프지만 시장에 음식이 없어서' : '배가 고프지만 음식 살 돈이 없어서';
 
 function restReason(v, r) {
   if (r.workedToday >= hoursToWork(v, r)) return '오늘 할 일을 마쳐서';

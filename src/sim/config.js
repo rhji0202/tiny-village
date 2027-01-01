@@ -60,11 +60,13 @@ export const DEFAULT_CONFIG = {
   workHours: [6, 10],
   bedtime: [20, 22],
   comfortMoney: [260, 640], // 이만큼 모으면 쉬어도 된다고 느낀다
+  restUntil: 0.8, // 쉬는 날에도 돈이 목표의 이 비율 아래로 줄면 다시 일한다
   pantry: [3, 6], // 집에 두고 싶은 끼니 수
   sociable: [10, 70], // 저녁에 장터로 놀러 나갈 확률(%)
 
   holdBelow: 0.62, // 기준가의 이 배수보다 싸면 팔지 않고 버틴다
   holdMoney: 130, // 다만 이 돈보다 적게 가졌으면 그냥 판다
+  sellMargin: 0.9, // 파는 동안 값이 내려갈 것을 감안해 이만큼만 받는다고 본다
   sellTrip: 3, // 팔 물건이 이만큼은 모여야 일부러 시장에 간다
   fewMeals: 3, // 집에 음식이 이보다 적으면 사러 나선다
   storeLimit: 24, // 팔 물건이 이만큼 쌓이면 일을 쉰다
@@ -82,6 +84,7 @@ export const DEFAULT_CONFIG = {
   reconsiderGain: 1.25, // 벌이가 이만큼 나아야 고민을 시작한다
   reconsiderGainUrgent: 1.05, // 당장 먹고살기 어려우면 조금만 나아도 옮긴다
   bigGain: 1.8, // 벌이가 이만큼 차이 나면 누구나 눈여겨본다
+  mealsPerDay: 2, // 하루치 끼니. 이보다 적게 가졌거나 못 벌면 급하다고 느낀다
   settleDaysUrgent: 3,
   shelfFull: 0.95, // 시장 선반이 이만큼 차면 만들어도 팔 데가 없다고 본다
   shelfEmpty: 5, // 시장 재고가 이보다 적으면 거의 없다고 느낀다

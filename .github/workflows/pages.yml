@@ -36,7 +36,7 @@ jobs:
   check:
     needs: deploy
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -48,7 +48,7 @@ jobs:
         env:
           PAGE_URL: ${{ needs.deploy.outputs.url }}
         run: |
-          for i in $(seq 30); do
+          for i in $(seq 66); do
             old=""
             for file in index.html $(find src -type f); do
               curl -fsS --max-time 10 "$PAGE_URL$file" -o /tmp/live && cmp -s /tmp/live "$file" || old="$file"

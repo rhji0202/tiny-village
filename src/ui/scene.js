@@ -67,6 +67,7 @@ export function createScene(village) {
 
   /** 오는 길을 보여 주지 않고 모두를 지금 있는 곳에 세운다 (최대 속도) */
   function settle() {
+    reserveSeats();
     for (const r of village.residents) moves[r.id].end = r.task.kind === 'walk' ? spot(r) : place(r);
     plan();
   }

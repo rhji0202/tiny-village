@@ -39,8 +39,24 @@ export function createScene(village) {
   const [low, g] = canvas(WORLD.w, WORLD.h);
 
   // 화면에만 필요한 것: 이번 1시간 동안 누가 어디에서 어디로 움직이는지
-  /** 이야기하는 짝마다 장터에서 서로 다른 자리를 준다 */
+  // 부엌 자리. 길을 나설 때 빈자리를 맡고, 떠날 때까지 지킨다. 남이 오가도 자리를 옮기지 않는다
+  const seats = new Map();
+  function reserveSeats() {
+    const headed = (r) => r.alive && (r.task.kind === 'walk' ? r.task.to : r.place) === 'kitchen';
+    for (const r of village.residents) if (!headed(r)) seats.delete(r.id);
+    for (const r of village.residents) {
+      if (!headed(r) || seats.has(r.id)) continue;
+      const taken = new Set(seats.values());
+      let seat = 0;
+      while (taken.has(seat)) seat++;
+      seats.set(r.id, seat);
+    }
+  }
+  reserveSeats();
+
+  /** 장터에서 이야기하는 짝마다 서로 다른 자리를 준다 */
   const place = (r) => {
+    if (r.place === 'kitchen') return spot(r, r.task.kind, seats.get(r.id) ?? 0);
     const pairs = village.residents.filter((o) => o.alive && o.task.kind === 'chat' && o.id < o.task.with).map((o) => o.id);
     return spot(r, r.task.kind, r.task.kind === 'chat' ? pairs.indexOf(Math.min(r.id, r.task.with)) : 0);
   };
@@ -51,16 +67,18 @@ export function createScene(village) {
 
   /** 오는 길을 보여 주지 않고 모두를 지금 있는 곳에 세운다 (최대 속도) */
   function settle() {
+    reserveSeats();
     for (const r of village.residents) moves[r.id].end = r.task.kind === 'walk' ? spot(r) : place(r);
     plan();
   }
 
   /** 새로운 1시간이 시작될 때마다 부른다 */
   function plan() {
+    reserveSeats();
     for (const r of village.residents) {
       const m = moves[r.id];
       const walking = r.task.kind === 'walk';
-      const target = walking ? spot({ ...r, place: r.task.to }, 'rest') : place(r);
+      const target = walking ? spot({ ...r, place: r.task.to }, 'rest', seats.get(r.id)) : place(r);
       m.points = route(m.end, target);
       m.walking = walking;
       m.inside = INDOORS.has(r.task.kind);

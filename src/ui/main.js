@@ -173,7 +173,8 @@ function paint() {
   for (const r of village.residents) {
     const c = scene.center(r, progress);
     const chosen = r.id === selected;
-    if (!r.alive || (!chosen && (speed === 'max' || c.inside))) continue;
+    // 지도가 아주 작을 때는 이름표가 이웃을 가리므로 고른 사람만 보여 준다
+    if (!r.alive || (!chosen && (speed === 'max' || c.inside || canvas.clientWidth < 260))) continue;
     const y = (c.inside ? c.y + 27 : c.y + 17) * scale;
     const w = ctx.measureText(r.name).width + size * 0.7;
     const x = Math.min(width - w / 2, Math.max(w / 2, c.x * scale));

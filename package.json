@@ -8,9 +8,14 @@
     "node": ">=22"
   },
   "scripts": {
+    "start": "node scripts/serve.mjs",
     "test": "node --test test/sim.test.js",
+    "test:ui": "node --test test/ui.test.js",
     "test:mutants": "node scripts/mutants.mjs",
     "report": "node scripts/report.mjs",
-    "verify": "npm test && npm run test:mutants && npm run report"
+    "verify": "npm test && npm run test:mutants && npm run test:ui && npm run report"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
   }
 }

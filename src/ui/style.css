@@ -1,0 +1,92 @@
+:root {
+  color-scheme: light;
+  --forest: #23402f;
+  --moss: #33593f;
+  --paper: #fbf7ea;
+  --ink: #2b2620;
+  --soft: #6a6052;
+  --line: #ded3b8;
+  --red: #b8432f;
+  --gold: #eeb33b;
+}
+* { box-sizing: border-box; min-width: 0; }
+html { background: var(--forest); }
+body {
+  margin: 0;
+  color: var(--ink);
+  font: 16px/1.5 "Apple SD Gothic Neo", "Pretendard", "Noto Sans KR", "Malgun Gothic", sans-serif;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+h1, h2, p, ol { margin: 0; }
+h1 { font-size: 20px; line-height: 1.2; }
+h2 { font-size: 15px; line-height: 1.3; margin-bottom: 8px; }
+main { max-width: 1180px; margin: 0 auto; }
+
+header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 10px 16px; color: var(--paper); }
+#when { font-variant-numeric: tabular-nums; }
+.map { background: #4c7a3a; }
+#village { display: block; width: 100%; aspect-ratio: 320 / 400; cursor: pointer; touch-action: manipulation; image-rendering: pixelated; }
+
+.speeds { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; padding: 8px 12px; }
+button {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--moss);
+  color: var(--paper);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+button[aria-pressed="true"] { background: var(--gold); color: var(--ink); }
+:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+
+.side { display: grid; gap: 10px; padding: 0 12px 24px; align-content: start; }
+.card { background: var(--paper); border-radius: 12px; padding: 14px 16px; }
+
+#resident { min-height: 116px; }
+#resident .who { display: flex; align-items: center; gap: 12px; }
+#resident img { width: 56px; height: 56px; image-rendering: pixelated; border-radius: 10px; background: #a9cf85; flex: none; }
+#resident .name { font-size: 15px; color: var(--soft); }
+#resident .name b { color: var(--ink); font-size: 18px; margin-right: 6px; }
+#resident .now { font-size: 17px; font-weight: 700; line-height: 1.4; }
+#resident dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; margin: 14px 0 0; }
+#resident dt { font-size: 14px; color: var(--soft); }
+#resident dd { margin: 0; font-variant-numeric: tabular-nums; }
+.meter { height: 8px; margin-top: 7px; border-radius: 4px; background: var(--line); overflow: hidden; }
+.meter i { display: block; height: 100%; background: #5d9440; }
+.meter.high i { background: var(--red); }
+.mull { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.diary { margin: 12px 0 0; padding: 10px 0 0; border-top: 1px solid var(--line); list-style: none; font-size: 15px; color: var(--soft); }
+
+#people { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+#people button { display: grid; justify-items: center; gap: 2px; padding: 6px 2px; background: #efe7d0; color: var(--ink); font-size: 14px; font-weight: 500; line-height: 1.25; }
+#people button[aria-pressed="true"] { background: var(--gold); }
+#people button:disabled { opacity: 0.5; cursor: default; }
+#people img { width: 32px; height: 32px; image-rendering: pixelated; }
+
+#news { list-style: none; padding: 0; display: grid; gap: 8px; }
+#news li { display: grid; grid-template-columns: 5.6em minmax(0, 1fr); gap: 8px; font-size: 15px; }
+#news .quiet { display: block; }
+#news time { color: var(--soft); font-variant-numeric: tabular-nums; }
+
+#market { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+#market b { display: block; font-size: 20px; line-height: 1.3; font-variant-numeric: tabular-nums; }
+#market small { display: block; font-size: 14px; color: var(--soft); }
+
+#seed-form p { font-size: 15px; color: var(--soft); }
+#seed-form .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+#seed { flex: 1 1 100px; height: 44px; padding: 0 12px; border: 1px solid #a99b7c; border-radius: 8px; background: #fff; color: inherit; font: inherit; }
+#seed-form #seed-error { color: var(--red); }
+
+@media (min-width: 820px) {
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 20px; padding: 16px 20px; }
+  .stage { position: sticky; top: 16px; align-self: start; width: min(100%, calc((100vh - 150px) * 0.8)); justify-self: end; }
+  header { padding: 4px 2px 12px; }
+  h1 { font-size: 28px; }
+  .map { border-radius: 14px; overflow: hidden; }
+  .speeds { padding: 12px 0; }
+  .side { padding: 0; }
+}

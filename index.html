@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>작은 마을</title>
+<meta name="description" content="주민 10명이 스스로 먹고, 일하고, 거래하며 살아가는 마을을 구경합니다.">
+<meta name="theme-color" content="#23402f">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M1 8 8 2l7 6z' fill='%23c4553f'/%3E%3Cpath d='M3 8h10v6H3z' fill='%23f1e3c6'/%3E%3Cpath d='M7 10h2v4H7z' fill='%23875932'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="src/ui/style.css">
+</head>
+<body>
+<main>
+  <section class="stage" aria-label="마을">
+    <header>
+      <h1>작은 마을</h1>
+      <p id="when"></p>
+    </header>
+    <div class="map">
+      <canvas id="village" role="img" aria-label="위에서 내려다본 마을. 주민을 누르면 지금 하는 일이 보입니다."></canvas>
+    </div>
+    <div class="speeds" role="group" aria-label="속도">
+      <button type="button" data-speed="0">멈춤</button>
+      <button type="button" data-speed="1">1배속</button>
+      <button type="button" data-speed="10">10배속</button>
+      <button type="button" data-speed="max">최대</button>
+    </div>
+  </section>
+
+  <div class="side">
+    <section id="resident" class="card" aria-label="고른 주민"></section>
+    <section class="card" aria-labelledby="people-title">
+      <h2 id="people-title">주민</h2>
+      <div id="people"></div>
+    </section>
+    <section class="card" aria-labelledby="news-title">
+      <h2 id="news-title">마을 소식</h2>
+      <ol id="news"></ol>
+    </section>
+    <section class="card" aria-labelledby="market-title">
+      <h2 id="market-title">시장</h2>
+      <div id="market"></div>
+    </section>
+    <form id="seed-form" class="card">
+      <h2><label for="seed">시드 번호</label></h2>
+      <p>같은 번호를 넣으면 똑같은 마을 역사가 다시 펼쳐집니다.</p>
+      <div class="row">
+        <input id="seed" name="seed" type="text" inputmode="numeric" autocomplete="off" aria-describedby="seed-error">
+        <button type="submit">처음부터</button>
+        <button type="button" id="next-seed">다른 마을</button>
+      </div>
+      <p id="seed-error" role="alert"></p>
+    </form>
+  </div>
+</main>
+<noscript>이 페이지는 JavaScript가 있어야 움직입니다.</noscript>
+<script type="module" src="src/ui/main.js"></script>
+</body>
+</html>

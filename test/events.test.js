@@ -2,8 +2,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createVillage, run, step, totalMoney } from '../src/sim/village.js';
+import { decide, wantsGrain } from '../src/sim/decide.js';
 import { browse, eventsMorning, nurse, openBarn, trouble } from '../src/sim/events.js';
 import { ageOf, bondOf } from '../src/sim/bonds.js';
+import { openQuestions } from '../src/sim/questions.js';
 import { priceAt, sellPrice } from '../src/sim/market.js';
 import { HOURS_PER_YEAR } from '../src/sim/config.js';
 import { checkReasons } from './reasons.js';
@@ -81,6 +83,23 @@ test('흉년에는 같은 시간을 일해도 정해진 만큼만 거둔다', ()
   assert.deepEqual([reap(false), reap(true)], [grainPerHour, (grainPerHour * famineHarvest) / 100]);
 });
 
+test('식구가 곡식을 하나씩만 가졌어도 모아서 죽을 쑤고, 하나만 모자라면 그 하나를 산다', () => {
+  const v = createVillage(1);
+  const [, , a, b] = v.residents; // 부부
+  for (const r of v.residents) Object.assign(r, { task: { kind: 'rest', why: '', doing: '' }, place: 'home', money: 0, hunger: 80, goods: { grain: 0, wood: 0, food: 0 } });
+  v.hour = 12;
+  a.goods.grain = b.goods.grain = 1;
+  assert.ok(decide(v, a).porridge);
+  a.task = decide(v, a);
+  step(v);
+  assert.deepEqual([a.goods.grain + b.goods.grain, a.ateToday], [0, 1]);
+  a.goods.grain = 1;
+  a.money = sellPrice(v, 'grain') + 2;
+  assert.ok(wantsGrain(v, a));
+  a.goods.grain = 0;
+  assert.ok(!wantsGrain(v, a));
+});
+
 test('곳간의 곡식은 농부가 낸 만큼만 쌓이고, 흉년에 먹을 것도 돈도 없는 집에만 나간다', () => {
   const v = villageWith('famine', 1);
   const all = () => living(v).reduce((sum, r) => sum + r.goods.grain, v.barn);
@@ -134,13 +153,40 @@ test('옮을 길이 없으면 돌림병은 처음 앓은 두 사람에서 그친
   assert.ok(v.trials[0].recovered);
 });
 
+test('한집에 살지 않아도, 앓아눕기 직전에 만난 사람에게서 옮는다', () => {
+  let more = 0;
+  for (const seed of SEEDS) {
+    const v = villageWith('plague', seed, { plagueAtHome: 0, plagueByTalk: 100, plagueByAir: 0 });
+    run(v, 24 * 50);
+    if (v.trials[0].sick.length > 2) more++;
+  }
+  assert.ok(more >= 10, `30번 가운데 ${more}번만 번졌다`);
+});
+
+test('이미 답이 나온 일은 더 묻지 않고, 간직한 물건은 물려받아도 겹치거나 넘치지 않는다', () => {
+  const v = createVillage(1);
+  for (let h = 0; h < HOURS_PER_YEAR * 20; h++) {
+    step(v);
+    const t = trouble(v);
+    const asked = openQuestions(v).map((q) => q.text).join('\n');
+    const where = `${v.day}일 ${v.hour}시`;
+    if (t?.kind === 'plague' && t.sick.length >= t.folk * v.config.plagueGuess) assert.doesNotMatch(asked, /명에게까지 번질까요/, where);
+    if (t?.kind === 'famine' && t.peak >= v.config.famineGuess) assert.doesNotMatch(asked, /냥까지 (곡식값이 )?오를까요/, where);
+    if (v.trader?.left === 0) assert.doesNotMatch(asked, /누가 사게/, where);
+    for (const r of v.residents) {
+      assert.ok(r.keepsakes.length <= v.config.keepsakeLimit, where);
+      assert.equal(new Set(r.keepsakes.map((k) => k.name)).size, r.keepsakes.length, where);
+    }
+  }
+});
+
 test('약초를 사면 값만큼 내고, 앓던 식구는 이튿날 반드시 일어난다', () => {
   const v = villageWith('plague', 1, { illDeathBase: 100 }); // 약초가 없으면 예순이 넘은 사람은 반드시 떠난다
   v.day = v.next.trader = 20;
   eventsMorning(v);
   const [old, wife] = [v.residents[2], v.residents[3]];
   for (const r of v.residents) r.ill = null;
-  old.ill = { until: 26, plague: true, herb: false };
+  old.ill = { from: 20, until: 26, plague: true, herb: false };
   wife.money = 300;
   const before = [totalMoney(v), v.trader.money];
   browse(v, wife);
@@ -159,7 +205,7 @@ test('어른이 모두 앓아누운 집에는 이웃이 제 몫의 음식을 가
     eventsMorning(v);
     for (const r of v.residents) Object.assign(r, { ill: null, goods: { grain: 0, wood: 0, food: 0 } });
     const [sick, , , , giver] = v.residents; // sick은 혼자 산다
-    sick.ill = { until: 25, plague: true, herb: false };
+    sick.ill = { from: 20, until: 25, plague: true, herb: false };
     giver.goods.food = 5;
     Object.assign(bondOf(v, sick.id, giver.id), { stage, score: stage === 'foe' ? -80 : 0 });
     nurse(v);
@@ -175,7 +221,7 @@ test('혼례 날 신랑이나 신부가 앓으면 혼례를 미루고, 나은 �
   v.day = 20;
   eventsMorning(v);
   for (const r of v.residents) r.ill = null;
-  a.ill = { until: 23, plague: true, herb: false };
+  a.ill = { from: 20, until: 23, plague: true, herb: false };
   v.wedding = { pair: [a.id, b.id], day: 20 };
   v.hour = 8;
   step(v);

@@ -28,14 +28,15 @@ export function openQuestions(v) {
     const adults = alive(v).filter((r) => !isChild(r));
     const poorest = adults.reduce((a, b) => (a && a.money <= b.money ? a : b), null) ?? alive(v)[0];
     if (t.kind === 'famine') {
-      const text = v.day < t.start ? `${inDays(t.start - v.day)} 흉년이 들면 ${v.config.famineGuess}냥까지 곡식값이 오를까요?` : v.day < t.until ? `이번 흉년에 곡식값이 ${v.config.famineGuess}냥까지 오를까요?` : `흉년이 지난 지금, ${poorest.name}의 살림도 다시 일어설까요?`;
+      const text = v.day < t.start ? `${inDays(t.start - v.day)} 흉년이 들면 ${v.config.famineGuess}냥까지 곡식값이 오를까요?` : t.peak < v.config.famineGuess && v.day < t.until ? `이번 흉년에 곡식값이 ${v.config.famineGuess}냥까지 오를까요?` : v.day < t.until ? `${josa(poorest.name, '은/는')} 이 흉년을 무사히 넘길까요?` : `흉년이 지난 지금, ${poorest.name}의 살림도 다시 일어설까요?`;
       out.push({ rank: -1, kind: 'famine', who: poorest.id, text });
     } else {
+      const many = Math.ceil(t.folk * v.config.plagueGuess);
       const ill = alive(v).find((r) => r.ill?.plague) ?? poorest;
-      out.push({ rank: -1, kind: 'plague', who: ill.id, text: `${ill.name}도 걸린 돌림병이 주민 ${Math.ceil(t.folk * v.config.plagueGuess)}명에게까지 번질까요?` });
+      out.push({ rank: -1, kind: 'plague', who: ill.id, text: t.sick.length < many ? `${ill.name}도 걸린 돌림병이 주민 ${many}명에게까지 번질까요?` : `돌림병에 걸린 ${josa(ill.name, '은/는')} 곧 자리를 털고 일어날까요?` });
     }
   }
-  if (v.trader && !t) {
+  if (v.trader?.left && !t) {
     const fan = alive(v).filter((r) => !isChild(r)).reduce((a, b) => (a && a.money >= b.money ? a : b), null);
     if (fan) out.push({ rank: 0.3, kind: 'trader', who: fan.id, text: `떠돌이 상인의 ${josa(v.trader.keepsake, '을/를')} 누가 사게 될까요?` });
   }

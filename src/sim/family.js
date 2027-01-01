@@ -280,7 +280,11 @@ export function die(v, r, cause) {
     if (heirs.length) heirs[0].goods[good] += r.goods[good];
     r.goods[good] = 0;
   }
-  if (heirs.length) heirs[0].keepsakes.push(...r.keepsakes);
+  if (heirs.length) {
+    // 같은 물건이 여럿이면 하나만, 간직할 수 있는 만큼만 물려받는다
+    const own = heirs[0].keepsakes;
+    for (const k of r.keepsakes) if (own.length < v.config.keepsakeLimit && !own.some((o) => o.name === k.name)) own.push(k);
+  }
   const t = trouble(v);
   if (t && (cause === 'plague' || (cause === 'hunger' && t.kind === 'famine'))) t.dead++;
   const how = cause === 'hunger' ? '굶주림 끝에' : cause === 'plague' ? `돌림병을 앓다 ${age}살에` : `${age}살에`;

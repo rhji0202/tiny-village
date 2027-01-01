@@ -4,6 +4,7 @@ import { ageOf, bondOf, homeFood, housemates, kinWord } from '../src/sim/bonds.j
 import { buyPrice, sellPrice } from '../src/sim/market.js';
 import { explain } from '../src/sim/village.js';
 
+const grainAtHome = (v, r) => housemates(v, r.home).reduce((sum, o) => sum + o.goods.grain, 0);
 // 이유 문장마다 그 말이 참이 되는 조건. 여기 없는 문장이 나오면 실패한다.
 const TRUE_WHEN = [
   [/^돈이 넉넉해서/, (v, r) => r.dayOff && r.money >= r.comfort],
@@ -22,6 +23,10 @@ const TRUE_WHEN = [
   [/^(곡식|장작|음식) (\d+)개를/, (v, r, m) => r.goods[good(m[1])] >= Number(m[2]) && (!/값이 좋을 때/.test(r.task.why) || sellPrice(v, good(m[1])) > v.config.goods[good(m[1])].base * 1.25)],
   [/^음식 살 돈을 마련하려고/, (v, r) => larder(v, r) === 0 && r.money < buyPrice(v, 'food')],
   [/^배가 몹시 고픈데 집에 음식이 없어서/, (v, r) => larder(v, r) === 0 && r.hunger >= 75],
+  [/^배가 몹시 고픈데 집에는 아이 몫만 남아서/, (v, r) => {
+    const waiting = housemates(v, r.home).filter((o) => o.job === null && o.ateToday === 0).length;
+    return r.hunger >= 75 && r.ateToday > 0 && homeFood(v, r) > 0 && larder(v, r) <= waiting;
+  }],
   [/^배가 고픈데 집에 음식이 없어서/, (v, r) => larder(v, r) === 0 && r.hunger >= 50],
   [/^배가 너무 고파서/, (v, r) => homeFood(v, r) > 0 && r.hunger >= 75],
   [/^배가 고프지만 시장에 음식이 없어서/, (v, r) => v.market.stock.food === 0 && larder(v, r) === 0 && r.hunger >= 50],
@@ -60,11 +65,11 @@ const TRUE_WHEN = [
     return friend.alive && friend.place === 'market' && friend.task.kind === 'chat' && friend.task.with === r.id && r.task.with === friend.id;
   }],
   // 나이와 가족
-  [/^집에 음식이 없어서/, (v, r) => larder(v, r) === 0 && r.hunger >= 50 && housemates(v, r.home).some((o) => o.goods.grain >= 2)],
-  [/^음식은 못 사도 죽 쑬 곡식은 사려고/, (v, r) => larder(v, r) === 0 && (v.market.stock.food === 0 || r.money < buyPrice(v, 'food')) && r.money >= 2 * buyPrice(v, 'grain')],
+  [/^집에 음식이 없어서/, (v, r) => larder(v, r) === 0 && r.hunger >= 50 && grainAtHome(v, r) >= 2],
+  [/^음식은 못 사도 죽 쑬 곡식은 사려고/, (v, r) => larder(v, r) === 0 && (v.market.stock.food === 0 || r.money < buyPrice(v, 'food')) && r.money >= (2 - grainAtHome(v, r)) * buyPrice(v, 'grain')],
   [/^배고픈 (\S+)에게 먹일 음식이 없어서/, (v, r, m) => larder(v, r) === 0 && housemates(v, r.home).some((o) => o.name === m[1] && o.job === null && o.hunger >= 40)],
   [/^돌림병에 걸려서/, (v, r) => r.ill?.plague === true && r.ill.until >= v.day && v.trials.at(-1).sick.includes(r.id)],
-  [/^돌림병이 옮을까 봐/, (v, r) => r.outing && !r.ill && v.trials.at(-1).recovered === null && v.residents.some((o) => o.alive && o.ill?.plague)],
+  [/^돌림병이 옮을까 봐/, (v, r) => r.outing && !r.ill && v.hour >= 15 && v.hour < r.bedtime - 1 && r.hunger < 65 && r.nature !== 'chatty' && v.trials.at(-1).recovered === null && v.residents.some((o) => o.alive && o.ill?.plague)],
   [/^흉년이라 한 줌이라도 더 거두려고/, (v, r) => r.job === 'farmer' && v.trials.at(-1).kind === 'famine' && v.day >= v.trials.at(-1).start && v.day < v.trials.at(-1).until],
   [/^떠돌이 상인이 왔다기에/, (v, r) => v.trader !== null && !r.ill && !v.trader.seen.includes(r.id)],
   [/^몸이 아파서/, (v, r) => r.ill && !r.ill.plague && v.day <= r.ill.until && ageOf(v, r) >= 60],

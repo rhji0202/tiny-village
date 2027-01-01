@@ -3,9 +3,9 @@
 import { GOODS, JOBS, josa } from './words.js';
 import { HOURS_PER_DAY } from './config.js';
 import { buyPrice, canBuy, sellPrice } from './market.js';
-import { ageOf, childrenOf, homeFood, housemates, isBaby, isChild, isElder, porridgeAt } from './bonds.js';
+import { ageOf, childrenOf, homeFood, homeGrain, housemates, isBaby, isChild, isElder, porridgeAt } from './bonds.js';
 import { atFeast, avoidsFeast, canFeast } from './story.js';
-import { curious, harvest, inFamine, inPlague } from './events.js';
+import { curious, hardTimes, harvest, inFamine, wary } from './events.js';
 import { atWedding } from './family.js';
 
 const PLACE = { home: '집에', market: '시장에', field: '밭에', forest: '숲에', kitchen: '부엌에', yard: '골목에' };
@@ -40,9 +40,12 @@ export function wantsToSell(v, r) {
   const c = v.config;
   const made = JOBS[r.job].makes;
   const out = [];
+  // 흉년에 먹을 것이 모자란 집은 죽 쑬 곡식을 남긴다
+  const family = housemates(v, r.home).length;
+  const porridgeStock = hardTimes(v) && homeFood(v, r) < family ? c.porridgeGrain * family : 0;
   for (const good of Object.keys(GOODS)) {
     const inputs = r.job === 'cook' && good !== 'food';
-    const keep = good === 'food' ? Math.max(0, mealsToKeep(v, r) - (homeFood(v, r) - r.goods.food)) : inputs ? inputsToKeep(v, r, good) : good === 'grain' && inFamine(v) && homeFood(v, r) === 0 ? c.porridgeGrain * housemates(v, r.home).length : 0; // 흉년에는 죽 쑬 곡식을 남긴다
+    const keep = good === 'food' ? Math.max(0, mealsToKeep(v, r) - (homeFood(v, r) - r.goods.food)) : Math.max(inputs ? inputsToKeep(v, r, good) : 0, good === 'grain' ? porridgeStock : 0);
     const spare = r.goods[good] - keep;
     if (spare <= 0 || v.market.stock[good] >= c.goods[good].cap) continue;
     const cheap = sellPrice(v, good) < c.goods[good].base * c.holdBelow;
@@ -53,8 +56,10 @@ export function wantsToSell(v, r) {
 }
 
 /** 음식은 못 사도 죽 쑬 곡식은 살 수 있을 때 */
-export const wantsGrain = (v, r) =>
-  homeFood(v, r) === 0 && porridgeAt(v, r.home) === 0 && !canBuy(v, r, 'food') && v.market.stock.grain >= v.config.porridgeGrain && r.money >= v.config.porridgeGrain * (buyPrice(v, 'grain') + 1);
+export function wantsGrain(v, r) {
+  const need = v.config.porridgeGrain - homeGrain(v, r.home); // 한 그릇에 모자란 만큼
+  return need > 0 && homeFood(v, r) === 0 && !canBuy(v, r, 'food') && v.market.stock.grain >= need && r.money >= need * (buyPrice(v, 'grain') + 1);
+}
 
 /** 요리 한 번에 남는 돈. 음식값에서 재료값을 뺀다 */
 export function cookingGain(v) {
@@ -121,7 +126,7 @@ export function decide(v, r, plates = { food: 0, porridge: 0 }) {
   // 몹시 배고프면 무엇보다 먼저 먹을 길을 찾는다
   if (r.hunger >= c.hungerCritical) {
     if (canEat) return at(r, 'home', '배가 너무 고파서', task('eat', '배가 너무 고파서', '밥을 먹는 중'));
-    if (canShop && !child) return shop(r, '배가 몹시 고픈데 집에 음식이 없어서');
+    if (canShop && !child) return shop(r, food > 0 ? '배가 몹시 고픈데 집에는 아이 몫만 남아서' : '배가 몹시 고픈데 집에 음식이 없어서');
     if (porridge) return boil();
   }
 
@@ -211,13 +216,13 @@ export function decide(v, r, plates = { food: 0, porridge: 0 }) {
   // 남는 시간. 장터에 나온 사람끼리 만나면 village.js가 짝을 지어 준다
   const starved = r.hunger >= c.hungerShop && food === 0;
   if (!starved && curious(v, r)) return look(r);
-  // 돌림병이 돌면 수다스러운 사람만 장터에 나온다
-  const afraid = inPlague(v) && r.nature !== 'chatty';
-  if (r.outing && !afraid && !r.ill && !starved && hour >= c.outingHour && hour < r.bedtime - c.shopBeforeBed && r.hunger < c.hungerNoOuting) {
+  const goingOut = r.outing && !r.ill && !starved && hour >= c.outingHour && hour < r.bedtime - c.shopBeforeBed && r.hunger < c.hungerNoOuting;
+  const afraid = goingOut && wary(v, r);
+  if (goingOut && !afraid) {
     const why = '사람들 얼굴이 보고 싶어서';
     return at(r, 'market', why, task('stroll', why, '장터를 거니는 중'));
   }
-  const why = starved ? hungryWhy(v, r) : (idleWhy ?? (afraid && r.outing && hour >= c.outingHour ? '돌림병이 옮을까 봐' : restReason(v, r)));
+  const why = starved ? hungryWhy(v, r) : (idleWhy ?? (afraid ? '돌림병이 옮을까 봐' : restReason(v, r)));
   if (r.ill && !starved) return lieDown(r);
   const baby = !starved && !idleWhy && childrenOf(v, r).find((o) => o.alive && o.home === r.home && isBaby(v, o));
   if (baby) {

@@ -82,10 +82,18 @@ const mutants = [
   {
     name: '이유가 거짓이다: 돌림병이 없어도 옮을까 봐 겁낸다',
     file: 'src/sim/decide.js',
-    from: "const afraid = inPlague(v) && r.nature !== 'chatty';",
-    to: "const afraid = r.nature !== 'chatty';",
+    from: 'const afraid = goingOut && wary(v, r);',
+    to: "const afraid = goingOut && r.nature !== 'chatty';",
     test: 'events',
     caught: '흉년: 거두는 곡식이 줄고',
+  },
+  {
+    name: '돌림병이 만난 사람에게서는 옮지 않는다',
+    file: 'src/sim/events.js',
+    from: 'met >= o.ill.from - 1',
+    to: 'met >= v.day - 1',
+    test: 'events',
+    caught: '한집에 살지 않아도',
   },
   {
     name: '돈이 샌다: 빌려준 사람의 돈이 줄지 않는다',

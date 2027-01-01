@@ -6,7 +6,7 @@ import { buyOne, buyPrice, canBuy, sellOne, sellPrice } from './market.js';
 import { bestJob, decide, expectedIncome, hoursToWork, isPoor, isResting, mealsToKeep, wantsGrain, wantsToSell } from './decide.js';
 import { GOODS, JOBS, josa } from './words.js';
 import { eatAtFeast, log, morning, pairUp, shareMeals, startBonds, watchFeast } from './story.js';
-import { ageOf, homeFood, housemates, isChild } from './bonds.js';
+import { ageOf, homeFood, housemates, isChild, porridgeAt } from './bonds.js';
 import { browse, eventsMorning, foretell, harvest, nurse, openBarn, plagueOver, watchTrader, watchTrouble } from './events.js';
 import { die, familyMorning, makeResident, playTogether, randomSex, watchWedding } from './family.js';
 
@@ -128,9 +128,14 @@ function finish(v, r) {
   const { kind } = r.task;
   if (kind === 'walk') r.place = r.task.to;
   else if (kind === 'eat' && r.task.porridge) {
-    const pot = housemates(v, r.home).find((o) => o.goods.grain >= v.config.porridgeGrain);
-    if (pot) {
-      pot.goods.grain -= v.config.porridgeGrain;
+    // 식구마다 조금씩 가진 곡식도 모아서 쑨다
+    if (porridgeAt(v, r.home) > 0) {
+      let need = v.config.porridgeGrain;
+      for (const o of housemates(v, r.home)) {
+        const scoop = Math.min(need, o.goods.grain);
+        o.goods.grain -= scoop;
+        need -= scoop;
+      }
       fill(v, r);
     }
   } else if (kind === 'eat') {
@@ -237,7 +242,7 @@ function wakeUp(v, r) {
   if (isChild(r)) return;
   if (r.dayOff) {
     // 쉬는 날은 흔하니, 오랜만에 쉴 때만 소식이 된다
-    if ((r.restedOn === 0 || v.day - r.restedOn > v.config.news.restAfterDays)) log(v, 'rest', `${josa(r.name, '이/가')} ${r.money}냥을 모아 ${r.restedOn ? '오랜만에' : '처음으로'} 일을 쉽니다.`, r.id);
+    if (!r.ill && (r.restedOn === 0 || v.day - r.restedOn > v.config.news.restAfterDays)) log(v, 'rest', `${josa(r.name, '이/가')} ${r.money}냥을 모아 ${r.restedOn ? '오랜만에' : '처음으로'} 일을 쉽니다.`, r.id);
     r.restedOn = v.day;
   }
   if (!r.retired && !r.ill) considerJob(v, r);

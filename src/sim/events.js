@@ -18,6 +18,8 @@ export const inFamine = (v) => {
   const t = trouble(v);
   return t?.kind === 'famine' && v.day >= t.start && v.day < t.until;
 };
+/** 흉년이 들어 회복할 때까지. 이동안 먹을 것이 모자란 집은 죽 쑬 곡식을 팔지 않는다 */
+export const hardTimes = (v) => trouble(v)?.kind === 'famine' && v.day >= trouble(v).start;
 export const inPlague = (v) => trouble(v)?.kind === 'plague';
 /** 밭에서 거두는 양 (%) */
 export const harvest = (v) => (inFamine(v) ? v.config.famineHarvest : 100);
@@ -68,7 +70,7 @@ function famineMorning(v, t) {
   if (v.day < t.until || ['grain', 'food'].some((good) => sellPrice(v, good) > c.goods[good].base * c.recoveredPrice)) return;
   t.recovered = v.day;
   v.next.famine = v.day + randInt(v, c.troubleGap);
-  log(v, 'famine', `곡식값이 ${sellPrice(v, 'grain')}냥으로 내려왔습니다. ${t.dead ? `${t.dead}명을 잃었지만 마을은` : '마을은 한 사람도 잃지 않고'} 흉년을 이겨 냈습니다.`);
+  log(v, 'famine', `곡식값이 ${sellPrice(v, 'grain')}냥으로 내려왔습니다. ${t.dead ? `${t.dead}명이 굶어 죽었지만 마을은` : '마을은 굶어 죽은 사람 없이'} 흉년을 이겨 냈습니다.`);
 }
 
 /** 평소에 농부들이 한 줌씩 보태 흉년에 대비한다 */
@@ -85,7 +87,7 @@ function fillBarn(v) {
 export function openBarn(v) {
   const c = v.config;
   const t = trouble(v);
-  if (t?.kind !== 'famine' || v.day < t.start) return;
+  if (!hardTimes(v)) return;
   const seen = new Set();
   for (const r of alive(v)) {
     if (isChild(r) || seen.has(r.home) || v.barn < c.porridgeGrain) continue;
@@ -105,7 +107,7 @@ export function openBarn(v) {
 // ---------- 돌림병 ----------
 
 function fallIll(v, r, t) {
-  r.ill = { until: v.day + randInt(v, v.config.plagueIllDays), plague: true, herb: false };
+  r.ill = { from: v.day, until: v.day + randInt(v, v.config.plagueIllDays), plague: true, herb: false };
   t.sick.push(r.id);
 }
 
@@ -120,17 +122,20 @@ function plagueComes(v) {
   if (a) log(v, 'plague', `마을에 돌림병이 돌기 시작했습니다. ${b ? `${josa(a.name, '과/와')} ${josa(b.name, '이/가')}` : josa(a.name, '이/가')} 앓아누웠습니다.`, a.id, b?.id ?? null);
 }
 
-/** 한집에 살거나 어제 만난 사람에게서 옮는다. 한 번 앓은 사람은 이번 돌림병에는 다시 걸리지 않는다 */
+/** 앓아눕기 전날부터 만난 사람에게 옮았는지. 드러나기까지 이틀이 걸리기도 한다 */
+const caughtFrom = (v, r, o) => bondOf(v, r.id, o.id).met >= o.ill.from - 1 && v.day - o.ill.from <= 2;
+
+/** 한집에 살거나 앓아눕기 직전에 만난 사람에게서 옮는다. 한 번 앓은 사람은 이번 돌림병에는 다시 걸리지 않는다 */
 function plagueMorning(v, t) {
   const c = v.config;
   const carriers = alive(v).filter((r) => r.ill?.plague);
   for (const r of alive(v)) {
     if (r.ill || t.sick.includes(r.id)) continue;
     const near = carriers.filter((o) => o.home === r.home).length;
-    const met = carriers.filter((o) => o.home !== r.home && bondOf(v, r.id, o.id).met >= v.day - 1).length;
+    const met = carriers.filter((o) => o.home !== r.home && caughtFrom(v, r, o)).length;
     const safe = (1 - c.plagueAtHome / 100) ** near * (1 - c.plagueByTalk / 100) ** met * (1 - c.plagueByAir / 100) ** carriers.length;
     if (!carriers.length || !chance(v, (1 - safe) * 100)) continue;
-    const source = carriers.find((o) => o.home === r.home) ?? carriers.find((o) => bondOf(v, r.id, o.id).met >= v.day - 1);
+    const source = carriers.find((o) => o.home === r.home) ?? carriers.find((o) => caughtFrom(v, r, o));
     fallIll(v, r, t);
     const who = source && kinWord(v, r, source);
     log(v, 'plague', `${josa(r.name, '이/가')} ${source ? `${who ? `${who} ` : ''}${source.name}에게서 ` : ''}돌림병이 옮아 앓아누웠습니다.`, r.id, source?.id ?? null);
@@ -144,7 +149,7 @@ export function plagueOver(v) {
   t.until = t.recovered = v.day;
   v.next.plague = v.day + randInt(v, v.config.troubleGap);
   const spread = t.sick.length > v.config.plagueFirst;
-  log(v, 'plague', `돌림병이 물러갔습니다. ${spread ? `${t.sick.length}명이 앓았고, ` : '다행히 더 번지지 않았고, '}${t.dead ? `${t.dead}명이 세상을 떠났습니다.` : '모두 자리를 털고 일어났습니다.'}`);
+  log(v, 'plague', `돌림병이 물러갔습니다. ${spread ? `${t.sick.length}명이 앓았고, ` : t.dead ? '더 번지지는 않았지만 ' : '다행히 더 번지지 않았고, '}${t.dead ? `${t.dead}명이 세상을 떠났습니다.` : '모두 자리를 털고 일어났습니다.'}`);
 }
 
 /** 어른이 모두 앓아누운 집에는 이웃이 음식을 가져다준다. 이때 앙숙이 찾아와 화해하기도 한다 */
@@ -223,15 +228,24 @@ function traderComes(v) {
 }
 
 const openHours = (v) => v.hour > v.config.newsHour && v.hour < v.config.traderCloses;
+/** 돌림병이 돌면 수다스러운 사람만 장터에 놀러 나온다 */
+export const wary = (v, r) => inPlague(v) && r.nature !== 'chatty';
+/** 약초를 구해다 줄 만큼 가까운, 앓는 사람. 한집 식구가 먼저다 */
+function patientOf(v, r) {
+  if (!inPlague(v)) return null;
+  return alive(v).filter((o) => o !== r && o.ill?.plague && !o.ill.herb && o.ill.until > v.day + 1)
+    .filter((o) => o.home === r.home || kinship(v, r, o) || friendsOf(v, r).includes(o))
+    .sort((a, b) => (b.home === r.home) - (a.home === r.home) || b.born - a.born).at(0);
+}
 /** 아직 상인을 구경하지 못한 사람인지 */
-export const curious = (v, r) => v.trader !== null && openHours(v) && !r.ill && !isBaby(v, r) && !v.trader.seen.includes(r.id) && r.hunger < v.config.hungerNoOuting;
+export const curious = (v, r) => v.trader !== null && openHours(v) && !r.ill && !(wary(v, r) && !patientOf(v, r)) && !isBaby(v, r) && !v.trader.seen.includes(r.id) && r.hunger < v.config.hungerNoOuting;
 
 /** 선물할 사람: 마음에 둔 사람, 배우자, 아이, 단짝 차례로 가운데 하나. 없으면 제가 갖는다 */
 function giftFor(v, r) {
   const loves = alive(v).filter((o) => canMarry(v, r, o) && bondOf(v, r.id, o.id).score >= v.config.courtHint);
   const spouse = spouseOf(v, r);
   const near = [most(loves, (o) => bondOf(v, r.id, o.id).score), spouse, ...childrenOf(v, r).filter((o) => o.alive && !isBaby(v, o)), most(friendsOf(v, r), (o) => bondOf(v, r.id, o.id).score)];
-  const free = near.filter((o) => o && !o.keepsakes.some((k) => k.name === v.trader.keepsake));
+  const free = near.filter((o) => o && o.keepsakes.length < v.config.keepsakeLimit && !o.keepsakes.some((k) => k.name === v.trader.keepsake));
   return free.length ? free[randInt(v, [0, Math.min(free.length, 3) - 1])] : r;
 }
 
@@ -246,9 +260,7 @@ export function browse(v, r) {
     r.money -= price;
     t.money += price;
   };
-  const patient = alive(v).filter((o) => o !== r && o.ill?.plague && !o.ill.herb && o.ill.until > v.day + 1)
-    .filter((o) => o.home === r.home || kinship(v, r, o) || friendsOf(v, r).includes(o))
-    .sort((a, b) => (b.home === r.home) - (a.home === r.home) || b.born - a.born).at(0);
+  const patient = patientOf(v, r);
   if (patient && r.money >= c.herbPrice + buyPrice(v, 'food')) {
     pay(c.herbPrice);
     Object.assign(patient.ill, { until: v.day + 1, herb: true });

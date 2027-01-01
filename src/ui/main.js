@@ -254,12 +254,13 @@ const WEIGHT = { famine: 3, plague: 3, death: 3, birth: 2, wedding: 2, trader: 2
 const weight = (e) => (e.kind === 'trader' && e.who !== null ? 1 : WEIGHT[e.kind] ?? 0); // 누가 무엇을 샀는지는 작은 소식이다
 const TOAST_SECONDS = 3.5;
 let toastSeen = null;
+const toasted = new WeakSet();
 let toastUntil = 0;
 function showToast(now) {
   const box = $('toast');
   if (now < toastUntil) return;
   const at = village.events.indexOf(toastSeen);
-  const fresh = village.events.slice(at + 1).filter((e) => weight(e) > 0);
+  const fresh = village.events.slice(at + 1).filter((e) => weight(e) > 0 && !toasted.has(e));
   // 밀린 소식이 많으면 가장 큰 소식 가운데 최근 것만 보여 준다
   const result = results.shift();
   const top = Math.max(...fresh.map(weight));
@@ -268,7 +269,11 @@ function showToast(now) {
     box.hidden = true;
     return;
   }
-  if (!result) toastSeen = next;
+  if (!result) {
+    toasted.add(next);
+    // 1배속에서는 큰 소식을 먼저 띄우고, 건너뛴 소식도 이어서 보여 준다
+    if (speed !== '1' || next === fresh[0]) toastSeen = next;
+  }
   refreshPortraits(); // 방금 태어난 아기의 소식이 얼굴보다 먼저 올 수 있다
   toastUntil = now + TOAST_SECONDS * 1000;
   box.className = next.kind;

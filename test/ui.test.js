@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { serve } from '../scripts/serve.mjs';
-import { historyBook } from '../src/sim/history.js';
+import { historyBook, lifeOf } from '../src/sim/history.js';
 import { createVillage, explain, run } from '../src/sim/village.js';
 import { SHIRTS } from '../src/ui/people.js';
 import { HOMES, route, TILE } from '../src/ui/places.js';
@@ -453,6 +453,109 @@ test('화면에서 본 역사는 화면 없이 돌린 역사와 같고, 시드�
   await page.fill('#seed', '가나다');
   await page.press('#seed', 'Enter');
   assert.match(await page.locator('#seed-error').textContent(), /숫자/);
+  assert.deepEqual(problems, []);
+  await page.close();
+});
+
+const arrived = (page) => page.waitForFunction(() => document.querySelector('[data-speed="1"]').getAttribute('aria-pressed') === 'true', null, { timeout: 30000 });
+
+test('다음 사건을 누르면 볼거리가 생긴 시각에 멈추고, 따라가는 중이면 그 주민의 일을 찾는다', async () => {
+  const { page, problems } = await open(phone(390, 664), '?seed=11');
+  const at = [];
+  for (let i = 0; i < 3; i++) {
+    await page.locator('[data-speed="seek"]').tap();
+    await arrived(page);
+    await speed(page, 0);
+    at.push(hours(await state(page)));
+  }
+  assert.ok(at[0] > 0 && at[1] > at[0] && at[2] > at[1], `멈춘 시각: ${at}`);
+  const before = await state(page);
+  const hero = before.residents.find((r) => r.alive && r.job);
+  await page.locator('#people button', { hasText: hero.name }).first().tap();
+  await page.locator('#follow').tap();
+  await page.locator('[data-speed="seek"]').tap();
+  await arrived(page);
+  await speed(page, 0);
+  const seen = await state(page);
+  const fresh = seen.events.filter((e) => e.day === seen.day && e.hour === seen.hour);
+  const acting = ['quarrel', 'makeup', 'wed', 'feast'].includes(seen.residents[hero.id].task.kind);
+  assert.ok(acting || fresh.some((e) => e.who === hero.id || e.other === hero.id), '따라가던 주민의 일이 아니다');
+  assert.equal(await page.locator('#follow').getAttribute('aria-pressed'), 'true');
+  assert.deepEqual(seen, run(createVillage(11), hours(seen)), '건너가면 역사가 달라진다');
+  assert.deepEqual(problems, []);
+  await page.close();
+});
+
+test('계절이 바뀌면 풍경이 달라지고, 고른 주민의 지난날이 보인다', async () => {
+  const { page, problems } = await open(phone(390, 664), '?seed=7');
+  // 집과 길이 없는 풀밭 한 조각의 평균 색
+  const grass = () => page.evaluate(() => {
+    const canvas = document.getElementById('village');
+    const unit = canvas.width / 320;
+    const { data } = canvas.getContext('2d').getImageData(120 * unit, 262 * unit, 16 * unit, 10 * unit);
+    const sum = [0, 0, 0];
+    for (let i = 0; i < data.length; i += 4) for (let k = 0; k < 3; k++) sum[k] += data[i + k];
+    return sum.map((n) => Math.round(n / (data.length / 4)));
+  });
+  const colors = [];
+  await speed(page, 'max');
+  for (const day of [60, 150, 240, 330]) {
+    await page.waitForFunction((d) => window.tinyVillage.state.day > d + 5, day, { polling: 30, timeout: 60000 });
+    await page.waitForTimeout(100);
+    colors.push(await grass());
+  }
+  await speed(page, 0);
+  for (let i = 0; i < 4; i++) for (let j = 0; j < i; j++) assert.ok(Math.hypot(...colors[i].map((c, k) => c - colors[j][k])) > 12, `${j}와 ${i}번째 계절이 비슷하다: ${JSON.stringify(colors)}`);
+  const v = await state(page);
+  const hero = v.chronicle.map((e) => v.residents[e.who]).find((r) => r.alive);
+  await page.locator('#people button', { hasText: hero.name }).first().tap();
+  const expected = lifeOf(v, hero.id).at(-1).text;
+  assert.ok((await page.locator('.life li').first().textContent()).endsWith(expected));
+  assert.deepEqual(problems, []);
+  await page.close();
+});
+
+test('건너가다 그만두면 지나온 소식으로 되돌아가지 않고, 역사책을 넘기면 건너가기가 끝난다', async () => {
+  const { page, problems } = await open(phone(390, 664), '?seed=1');
+  const child = (await state(page)).residents.find((r) => r.name === '새벽'); // 큰일이 드문 아이라 오래 건너간다
+  await page.locator('#people button', { hasText: child.name }).first().tap();
+  const pressed = (value) => page.locator(`[data-speed="${value}"]`).getAttribute('aria-pressed');
+  const seekLong = async (many) => {
+    for (;;) {
+      if ((await page.locator('#follow').getAttribute('aria-pressed')) === 'false') await page.locator('#follow').tap();
+      const from = (await state(page)).day;
+      await page.locator('[data-speed="seek"]').tap();
+      await page.waitForFunction(([d]) => window.tinyVillage.state.day > d || document.querySelector('[data-speed="1"]').getAttribute('aria-pressed') === 'true', [from + many], { polling: 20 });
+      if ((await pressed('seek')) === 'true') return;
+    }
+  };
+  let quiet = 0;
+  for (let i = 0; i < 6 && !quiet; i++) {
+    await seekLong(12);
+    await speed(page, 0);
+    await page.locator('#follow').tap(); // 따라가기를 풀면 사건에 다가갈 수 있다
+    await page.waitForFunction(() => window.tinyVillage.view.zoom === 1);
+    const before = hours(await state(page));
+    await speed(page, 1);
+    await page.waitForFunction((h) => window.tinyVillage.state.hour !== h, (await state(page)).hour, { polling: 20 });
+    await page.waitForTimeout(500);
+    const v = await state(page);
+    const zoom = await zoomOf(page);
+    await speed(page, 0);
+    const busy = v.residents.some((r) => r.alive && ['quarrel', 'makeup', 'wed', 'feast'].includes(r.task.kind)) || v.events.some((e) => hours({ ...v, day: e.day, hour: e.hour }) > before);
+    if (busy) continue; // 마침 새 일이 벌어졌다면 다가가는 것이 맞다
+    quiet++;
+    assert.equal(zoom, 1, '지나온 소식에 다가갔다');
+  }
+  assert.ok(quiet);
+  await seekLong(3);
+  await page.locator('#open-book').tap();
+  await page.locator('#skip-decade').tap();
+  await page.locator('#skips').waitFor({ state: 'visible', timeout: 30000 });
+  await page.locator('#book-close').tap();
+  assert.equal(await pressed('1'), 'true');
+  await page.waitForTimeout(300);
+  assert.doesNotMatch(await page.locator('#toast').textContent(), /별일/);
   assert.deepEqual(problems, []);
   await page.close();
 });

@@ -126,6 +126,9 @@ export function timeline(v) {
   ].sort((a, b) => a.day - b.day);
 }
 
+/** 한 사람이 겪은 일. 부모는 둘 다 아이가 태어난 일을 겪은 것으로 친다 */
+export const lifeOf = (v, id) => timeline(v).filter((e) => e.who === id || e.other === id || (e.kind === 'birth' && v.residents[e.who].parents.includes(id)));
+
 const count = (lines, kind) => lines.filter((e) => e.kind === kind).length;
 
 /** 10년에 붙이는 이름. 평소보다 가장 두드러지게 많았던 일에서 따온다 */

@@ -514,3 +514,48 @@ test('계절이 바뀌면 풍경이 달라지고, 고른 주민의 지난날이 
   assert.deepEqual(problems, []);
   await page.close();
 });
+
+test('건너가다 그만두면 지나온 소식으로 되돌아가지 않고, 역사책을 넘기면 건너가기가 끝난다', async () => {
+  const { page, problems } = await open(phone(390, 664), '?seed=1');
+  const child = (await state(page)).residents.find((r) => r.name === '새벽'); // 큰일이 드문 아이라 오래 건너간다
+  await page.locator('#people button', { hasText: child.name }).first().tap();
+  const pressed = (value) => page.locator(`[data-speed="${value}"]`).getAttribute('aria-pressed');
+  const seekLong = async (many) => {
+    for (;;) {
+      if ((await page.locator('#follow').getAttribute('aria-pressed')) === 'false') await page.locator('#follow').tap();
+      const from = (await state(page)).day;
+      await page.locator('[data-speed="seek"]').tap();
+      await page.waitForFunction(([d]) => window.tinyVillage.state.day > d || document.querySelector('[data-speed="1"]').getAttribute('aria-pressed') === 'true', [from + many], { polling: 20 });
+      if ((await pressed('seek')) === 'true') return;
+    }
+  };
+  let quiet = 0;
+  for (let i = 0; i < 6 && !quiet; i++) {
+    await seekLong(12);
+    await speed(page, 0);
+    await page.locator('#follow').tap(); // 따라가기를 풀면 사건에 다가갈 수 있다
+    await page.waitForFunction(() => window.tinyVillage.view.zoom === 1);
+    const before = hours(await state(page));
+    await speed(page, 1);
+    await page.waitForFunction((h) => window.tinyVillage.state.hour !== h, (await state(page)).hour, { polling: 20 });
+    await page.waitForTimeout(500);
+    const v = await state(page);
+    const zoom = await zoomOf(page);
+    await speed(page, 0);
+    const busy = v.residents.some((r) => r.alive && ['quarrel', 'makeup', 'wed', 'feast'].includes(r.task.kind)) || v.events.some((e) => hours({ ...v, day: e.day, hour: e.hour }) > before);
+    if (busy) continue; // 마침 새 일이 벌어졌다면 다가가는 것이 맞다
+    quiet++;
+    assert.equal(zoom, 1, '지나온 소식에 다가갔다');
+  }
+  assert.ok(quiet);
+  await seekLong(3);
+  await page.locator('#open-book').tap();
+  await page.locator('#skip-decade').tap();
+  await page.locator('#skips').waitFor({ state: 'visible', timeout: 30000 });
+  await page.locator('#book-close').tap();
+  assert.equal(await pressed('1'), 'true');
+  await page.waitForTimeout(300);
+  assert.doesNotMatch(await page.locator('#toast').textContent(), /별일/);
+  assert.deepEqual(problems, []);
+  await page.close();
+});

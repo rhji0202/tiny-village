@@ -19,6 +19,7 @@ import { FIELD, PLAZA, TILE } from './places.js';
 const SECONDS_PER_HOUR = 2; // 1배속에서 마을의 1시간
 const MAX_HOURS_PER_FRAME = 13; // 최대 속도. 1년이 11초쯤이라 소식을 눈으로 좇을 수 있다
 const SEEK_HOURS_PER_FRAME = 3; // 다음 사건으로 건너가는 속도. 하루가 0.1초쯤이라 세월이 흐르는 것이 보인다
+const SEEK_ONE_HOURS_PER_FRAME = 9; // 한 사람의 일은 드물어서 더 빨리 건너간다
 const SEEK_DAYS = DAYS_PER_YEAR; // 한 해가 지나도록 아무 일이 없으면 멈춘다
 const MAX_BUDGET_MS = 8; // 느린 기기에서 화면이 멎지 않도록 한 번에 계산하는 시간의 한계
 const SEED_LIMIT = 999_999_999_999_999;
@@ -447,6 +448,7 @@ function endSkip() {
   if (selected !== null && !village.residents[selected].alive) selected = null;
   scene.settle();
   effects.clear();
+  if (speed === 'seek') setSpeed('1');
   showText();
   dirty = true;
   if (book.isOpen) book.render(village);
@@ -476,7 +478,8 @@ let seekUntil = 0; // 이날까지 볼거리가 없으면 그만 찾는다
 /** 다음 사건이 벌어지는 시각까지 건너가, 1배속으로 바꾸고 그 장면을 보여 준다 */
 function seek(now) {
   const who = following ? selected : null;
-  for (let hours = 1; hours <= SEEK_HOURS_PER_FRAME; hours++) {
+  const most = who === null ? SEEK_HOURS_PER_FRAME : SEEK_ONE_HOURS_PER_FRAME;
+  for (let hours = 1; hours <= most; hours++) {
     const before = village.events.at(-1) ?? null;
     step(village);
     scene.plan();
@@ -488,17 +491,19 @@ function seek(now) {
     setSpeed('1');
     progress = 0;
     eventSeen = before;
+    // 소식을 찾아왔으면 같은 시각의 다른 일보다 그 소식의 주인공을 먼저 보여 준다
+    const star = sight && !sight.acting ? sight.ids.find((id) => village.residents[id].alive) : undefined;
+    if (star !== undefined && auto && !following && !calm.matches) shot = { ids: [star], until: now + SCENE_SECONDS * 1000 };
     direct(now);
-    // 평소에는 다가가지 않는 작은 소식도, 찾아왔을 때는 그 사람을 보여 준다
-    const near = (sight?.ids ?? []).filter((id) => village.residents[id].alive).slice(0, 1);
-    if (near.length && auto && !following && !shot && !calm.matches) shot = { ids: near, until: now + SCENE_SECONDS * 1000 };
     toastSeen = sight?.event ? village.events[village.events.indexOf(sight.event) - 1] ?? null : before;
     toastUntil = 0;
-    if (!sight) results.push({ kind: 'quiet', who: null, other: null, text: gone ? '더 찾아볼 일이 없습니다.' : '한 해 동안 별일 없이 조용했습니다.' });
+    if (!sight) results.push({ kind: 'quiet', who: null, other: null, text: gone ? '더 찾아볼 일이 없습니다.' : `${who === null ? '마을에' : `${village.residents[who].name}에게`}는 한 해 동안 별일이 없었습니다.` });
+    else if (sight.event && !weight(sight.event)) results.push(sight.event); // 평소에는 띄우지 않는 작은 소식도 멈춘 까닭이면 보여 준다
     return hours;
   }
+  eventSeen = village.events.at(-1) ?? null; // 도중에 그만두어도 지나온 소식의 연출이 뒤늦게 나오지 않게
   progress = 1; // 건너가는 동안은 모두 할 일을 하는 자리에 서 있다
-  return SEEK_HOURS_PER_FRAME;
+  return most;
 }
 
 function advance(seconds, now) {

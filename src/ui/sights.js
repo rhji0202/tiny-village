@@ -27,7 +27,7 @@ export function createSights() {
     skip(v) {
       for (const s of scenes(v)) seen.add(s.key);
     },
-    /** 방금 지난 1시간에 새로 생긴 볼거리 { ids, event }. fresh는 그 1시간의 소식 */
+    /** 방금 지난 1시간에 새로 생긴 볼거리 { ids, event, acting }. acting은 지금 벌어지는 장면인지, fresh는 그 1시간의 소식 */
     find(v, fresh, who = null) {
       const now = scenes(v).filter((s) => !seen.has(s.key) && (who === null || s.ids.includes(who)));
       for (const s of now) seen.add(s.key);
@@ -35,7 +35,7 @@ export function createSights() {
       const arrived = (e) => e.kind === 'trader' && e.who === null && v.trader !== null; // 떠나는 길에는 멈추지 않는다
       const event = fresh.find((e) => (who === null ? (NEWS.has(e.kind) && !told(e)) || arrived(e) : PERSONAL.has(e.kind) && (e.who === who || e.other === who))) ?? null;
       if (!now.length && !event) return null;
-      return { ids: now[0]?.ids ?? [event.who, event.other].filter((id) => id !== null), event };
+      return { ids: now[0]?.ids ?? [event.who, event.other].filter((id) => id !== null), event, acting: now.length > 0 };
     },
     reset: () => seen.clear(),
   };

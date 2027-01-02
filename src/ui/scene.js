@@ -4,7 +4,8 @@ import { canvas, grain, rect } from './pixels.js';
 import { ageOf, bondOf, housemates, isBaby, isFriend, TALKS } from '../sim/bonds.js';
 import { inFamine, trouble } from '../sim/events.js';
 import { along, CART, FIELD, GATE, HOMES, KITCHEN, MAP, PLAZA, POND, route, spot, STALLS, TABLE, TILE, TREES, WELL } from './places.js';
-import { crop, drawGoods, ground, HOUSE, house, kitchen, KITCHEN_ART, STALL, stall, TREE, tree, WAGON, wagon, well } from './scenery.js';
+import { crop, drawGoods, ground, HOOKS, HOUSE, house, kitchen, KITCHEN_ART, STALL, stall, tokens, TREE, tree, WAGON, wagon, well } from './scenery.js';
+import { seasonOf } from './seasons.js';
 
 const INDOORS = new Set(['sleep', 'eat']);
 const TOOL = { farmer: 'hoe', woodcutter: 'axe', cook: 'ladle' };
@@ -23,17 +24,24 @@ export function darkness(hour) {
 
 export function createScene(village) {
   const art = {
-    ground: ground(),
-    houses: HOMES.map((_, i) => house(i)),
-    kitchen: kitchen(),
     stalls: Object.fromEntries(STALLS.map((s) => [s.good, stall(s.good)])),
-    trees: [0, 1, 2].map(tree),
-    well: well(),
+    tokens: tokens(),
     wagon: wagon(),
     trader: personSheet({ id: 3, sex: 'm', job: 'trader', stage: 'adult', looks: { skin: 2, hair: 0 } }),
     tools: tools(),
     bubbles: bubbles(),
   };
+  // 계절마다 달라지는 그림. 그 계절이 처음 왔을 때 그려 두고 다시 쓴다
+  const seasons = [];
+  const landOf = (season) => (seasons[season] ??= {
+    ground: ground(season),
+    houses: HOMES.map((_, i) => house(i, season)),
+    kitchen: kitchen(season),
+    trees: [0, 1, 2].map((kind) => tree(kind, season)),
+    well: well(season),
+  });
+  /** 처마 밑에 걸린 것: 명인의 간판, 그리고 식구들이 간직한 물건 */
+  const hung = (folk) => [...new Set([...folk.filter((r) => r.master && r.master === r.job).map((r) => r.job), ...folk.flatMap((r) => r.keepsakes.map((k) => k.name))])].slice(0, HOOKS.length);
   const sheets = new Map();
   const sheetOf = (r) => {
     const key = lookKey(r);
@@ -314,7 +322,9 @@ export function createScene(village) {
     const { residents, market, config } = village;
     const people = residents.filter((r) => r.alive);
     g.imageSmoothingEnabled = false;
-    g.drawImage(art.ground, 0, 0);
+    const season = seasonOf(village.day);
+    const land = landOf(season);
+    g.drawImage(land.ground, 0, 0);
 
     for (let i = 0; i < 5; i++) {
       const k = (clock * 0.25 + i / 5) % 1;
@@ -325,12 +335,13 @@ export function createScene(village) {
     // 앞뒤 순서대로: 발이 아래에 있을수록 나중에
     const things = [];
     const add = (y, paint) => things.push({ y, paint });
-    TREES.forEach(([x, y], i) => add(y * TILE, () => g.drawImage(art.trees[y > 5 && i % 2 ? 1 : i % 3 === 1 ? 2 : 0], Math.round(x * TILE - TREE.w / 2), Math.round(y * TILE - TREE.foot))));
+    TREES.forEach(([x, y], i) => add(y * TILE, () => g.drawImage(land.trees[y > 5 && i % 2 ? 1 : i % 3 === 1 ? 2 : 0], Math.round(x * TILE - TREE.w / 2), Math.round(y * TILE - TREE.foot))));
     HOMES.forEach((h, i) => {
       const folk = housemates(village, i);
       const [x, y] = [Math.round(h.x * TILE - HOUSE.w / 2), Math.round(h.y * TILE - HOUSE.foot)];
       add(h.y * TILE - 2, () => {
-        g.drawImage(art.houses[i], x, y);
+        g.drawImage(land.houses[i], x, y);
+        hung(folk).forEach((name, k) => art.tokens[name] && g.drawImage(art.tokens[name], x + HOOKS[k][0], y + HOOKS[k][1]));
         const lit = folk.some((r) => awakeAtHome(r, t));
         for (const [wx, wy] of HOUSE.windows) {
           rect(g, lit ? '#ffdf82' : '#4f6b7c', x + wx, y + wy, 5, 5);
@@ -357,7 +368,7 @@ export function createScene(village) {
       const [x, y] = [Math.round(KITCHEN.x * TILE - KITCHEN_ART.w / 2), Math.round(KITCHEN.y * TILE - KITCHEN_ART.foot)];
       const cooking = people.some((r) => r.job === 'cook' && r.task.kind === 'work');
       add(KITCHEN.y * TILE - 2, () => {
-        g.drawImage(art.kitchen, x, y);
+        g.drawImage(land.kitchen, x, y);
         if (!cooking) return;
         const [fx, fy, , fh] = KITCHEN_ART.fire;
         for (let i = 0; i < 6; i++) {
@@ -375,7 +386,7 @@ export function createScene(village) {
         drawGoods(g, s.good, Math.min(1, market.stock[s.good] / (config.goods[s.good].target * 2)), x + STALL.shelf[0], y + STALL.shelf[1]);
       });
     }
-    add(POND.y * TILE + 42, () => g.drawImage(art.well, Math.round(WELL.x * TILE), Math.round(WELL.y * TILE)));
+    add(POND.y * TILE + 42, () => g.drawImage(land.well, Math.round(WELL.x * TILE), Math.round(WELL.y * TILE)));
     const t0 = trouble(village);
     const dry = t0?.kind === 'famine' && village.day < t0.until; // 시들기 시작할 때부터 다시 여물 때까지
     for (let row = 0; row < 8; row++) {
@@ -416,7 +427,7 @@ export function createScene(village) {
       g.globalCompositeOperation = 'source-over';
     }
     for (const r of people) if (!speech || !r.task.say) emote(r, t, clock); // 말풍선에 글이 나오면 그림은 뺀다
-    extra?.critters.fly(g, clock, gloom);
+    extra?.critters.fly(g, clock, gloom, season);
     extra?.effects.draw(g);
     return low;
   }

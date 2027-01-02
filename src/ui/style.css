@@ -32,7 +32,7 @@ header { display: flex; align-items: baseline; justify-content: space-between; g
 .map { width: min(100%, max(240px, calc((100vh - 206px) * 0.8))); width: min(100%, max(240px, calc((100svh - 206px) * 0.8))); margin: 0 auto; background: #4c7a3a; position: relative; }
 #village { display: block; width: 100%; aspect-ratio: 320 / 400; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; image-rendering: pixelated; }
 
-.speeds { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; padding: 8px 12px; }
+.speeds { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; padding: 8px 12px; }
 button {
   min-height: 44px;
   padding: 0 14px;
@@ -74,8 +74,9 @@ button[aria-pressed="true"] { background: var(--gold); color: var(--ink); }
 #toast.trader { border-color: #7a58b0; }
 #toast.friend, #toast.wedding, #toast.birth { border-color: #d8506f; }
 
-.speeds button { padding: 0 4px; }
-.speeds #auto { padding: 0 14px; font-size: 13px; line-height: 1.2; }
+.speeds button { padding: 0 2px; font-size: 15px; white-space: nowrap; }
+/* 두 낱말을 두 줄로 */
+.speeds .two { padding: 0; font-size: 13px; line-height: 1.2; white-space: normal; word-spacing: 100vw; }
 .speeds #auto[aria-pressed="true"] { background: #f2dfae; }
 
 /* 이름 줄 오른쪽에 둔다. 문장의 폭을 빼앗으면 작은 화면에서 세 줄이 되어 속도 단추를 가린다 */
@@ -100,6 +101,9 @@ button[aria-pressed="true"] { background: var(--gold); color: var(--ink); }
 .family button { display: flex; align-items: center; gap: 4px; padding: 2px 12px 2px 6px; background: none; color: var(--ink); font-weight: 500; }
 .family .gone { background: #ebe5d6; color: var(--soft); }
 .family .gone img { filter: grayscale(1); opacity: 0.6; }
+.life { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.life ol { display: grid; gap: 4px; margin-top: 4px; padding: 0; list-style: none; font-size: 15px; }
+.life time { margin-right: 8px; color: var(--soft); font-variant-numeric: tabular-nums; }
 .alone, .debt { margin-top: 10px; font-size: 15px; color: var(--soft); }
 
 #people { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
@@ -187,12 +191,14 @@ html:has(#book[open]) { overflow: hidden; }
 @media (max-height: 500px) and (orientation: landscape) {
   main { grid-template-columns: 250px minmax(0, 1fr); align-items: start; }
   .stage { grid-row: 1 / span 7; position: sticky; top: 0; }
-  header, .speeds { padding-left: 8px; padding-right: 8px; }
+  header { padding-left: 8px; padding-right: 8px; }
+  .speeds { padding-left: 4px; padding-right: 4px; }
   header:has(#trouble:not([hidden])) h1 { display: none; }
   #trouble { font-size: 13px; }
   header { min-height: 0; padding-block: 4px; flex-wrap: wrap; gap: 0 10px; font-size: 14px; }
   h1 { font-size: 16px; }
-  .speeds button, .speeds #auto { padding: 0; font-size: 13px; }
+  .speeds { gap: 3px; }
+  .speeds button, .speeds .two { padding: 0; font-size: 12px; }
   .map { width: min(100%, calc((100vh - 90px) * 0.8)); width: min(100%, calc((100svh - 90px) * 0.8)); }
   #resident { bottom: auto; border-radius: 0 0 12px 12px; }
   #toast { inset: 3px 3px auto; padding: 2px 6px 2px 4px; font-size: 12px; line-height: 1.25; }

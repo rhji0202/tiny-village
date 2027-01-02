@@ -1,5 +1,6 @@
 // 마을의 동물: 고양이, 닭, 오리, 나비, 반딧불. 보는 재미만 더하고 마을의 일에는 끼지 않는다.
 import { canvas, grain, outline, rect, stamp } from './pixels.js';
+import { AUTUMN, SPRING, WINTER } from './seasons.js';
 import { along, MAP, POND, ROADS, route, TILE } from './places.js';
 
 const ART = {
@@ -108,7 +109,17 @@ export function createCritters() {
   }
 
   /** 하늘을 나는 것들. 밤빛 위에 그린다 */
-  function fly(g, clock, dark) {
+  function fly(g, clock, dark, season) {
+    if (season === SPRING || season === AUTUMN) {
+      // 봄에는 꽃잎이, 가을에는 잎이 진다
+      const colors = season === SPRING ? ['#f9cbd6', '#f4a6b8', '#fff6f2'] : ['#d9714f', '#eda346', '#b84a36'];
+      for (let i = 0; i < 16; i++) {
+        const k = (clock * (0.045 + grain(i, 7) * 0.03) + grain(i, 8)) % 1;
+        const x = (grain(i, 9) * 1.1 * MAP.w * TILE + k * 30 + Math.sin(clock + i * 2) * 7) % (MAP.w * TILE);
+        rect(g, colors[i % 3], Math.round(x), Math.round(k * MAP.h * TILE), Math.floor(clock * 2 + i) % 2 ? 2 : 3, 2);
+      }
+    }
+    if (season === WINTER) return; // 나비와 반딧불은 봄에 돌아온다
     if (dark < 0.3) {
       for (let i = 0; i < 6; i++) {
         const x = grain(i, 3) * MAP.w * TILE + Math.sin(clock * 0.5 + i * 2) * 26;

@@ -5,7 +5,7 @@ import { createVillage, explain, step } from '../sim/village.js';
 import { GOODS, JOBS, josa } from '../sim/words.js';
 import { ageOf, bondOf, childrenOf, dreamProgress, dreamText, foesOf, friendsOf, isBaby, isChild, kinship, kinWord, NATURES, STAGES, TALKS } from '../sim/bonds.js';
 import { trouble } from '../sim/events.js';
-import { yearOf } from '../sim/history.js';
+import { lifeOf, yearOf } from '../sim/history.js';
 import { openQuestions } from '../sim/questions.js';
 import { createBook } from './book.js';
 import { createCamera } from './camera.js';
@@ -13,10 +13,13 @@ import { createCritters } from './critters.js';
 import { createEffects } from './effects.js';
 import { betOn, createGuesses } from './guesses.js';
 import { createScene, darkness, WORLD } from './scene.js';
+import { createSights } from './sights.js';
 import { FIELD, PLAZA, TILE } from './places.js';
 
 const SECONDS_PER_HOUR = 2; // 1배속에서 마을의 1시간
 const MAX_HOURS_PER_FRAME = 13; // 최대 속도. 1년이 11초쯤이라 소식을 눈으로 좇을 수 있다
+const SEEK_HOURS_PER_FRAME = 3; // 다음 사건으로 건너가는 속도. 하루가 0.1초쯤이라 세월이 흐르는 것이 보인다
+const SEEK_DAYS = DAYS_PER_YEAR; // 한 해가 지나도록 아무 일이 없으면 멈춘다
 const MAX_BUDGET_MS = 8; // 느린 기기에서 화면이 멎지 않도록 한 번에 계산하는 시간의 한계
 const SEED_LIMIT = 999_999_999_999_999;
 const $ = (id) => document.getElementById(id);
@@ -35,6 +38,7 @@ const camera = createCamera(WORLD);
 const effects = createEffects();
 const critters = createCritters();
 const guesses = createGuesses();
+const sights = createSights();
 let following = false; // 고른 주민을 카메라가 따라가는지
 let auto = true; // 사건이 나면 다가가는지
 
@@ -67,6 +71,16 @@ function meter(label, value, warnAt) {
 }
 const fact = (label, value) => el('div', {}, el('dt', { textContent: label }), el('dd', { textContent: value }));
 
+/** 지금까지 겪은 큰일. 날이 바뀌거나 다른 사람을 고를 때만 다시 엮는다 */
+let life = { key: '', lines: [] };
+function lifeList(r) {
+  const key = `${village.seed}:${r.id}:${village.day}:${village.chronicle.length}:${village.residents.length}`;
+  if (life.key !== key) life = { key, lines: lifeOf(village, r.id) };
+  if (!life.lines.length) return [];
+  const row = (e) => el('li', {}, el('time', { textContent: `${yearOf(e.day)}년 ${calendar(e.day).month}월` }), e.text);
+  return [el('div', { className: 'life' }, el('b', { textContent: `${r.name}의 지난날` }), el('ol', {}, ...life.lines.slice(-5).reverse().map(row)))];
+}
+
 const roleOf = (r) => (isBaby(village, r) ? '아기' : isChild(r) ? '아이' : JOBS[r.job].name);
 
 function showResident() {
@@ -96,6 +110,7 @@ function showResident() {
       parts.push(el('p', { className: 'dream', textContent: `${village.config.adultAge}살이 되면 일을 시작합니다. ${years}년 남았습니다.` }));
       const pals = friendsOf(village, r).map((o) => o.name).join(', ');
       if (pals) parts.push(el('p', { className: 'debt', textContent: `친한 사이: ${pals}` }));
+      parts.push(...lifeList(r));
       details.replaceChildren(...parts);
       return;
     }
@@ -119,6 +134,7 @@ function showResident() {
       const days = r.mulling.until - village.day;
       parts.push(el('p', { className: 'mull', textContent: `${josa(JOBS[r.mulling.job].name, '이/가')} 될까 고민하고 있습니다. ${days > 0 ? `${days}일 뒤에` : '곧'} 마음을 정합니다.` }));
     }
+    parts.push(...lifeList(r));
     const past = r.diary.slice(0, -1).slice(-3).reverse();
     if (past.length) parts.push(el('ol', { className: 'diary' }, ...past.map((d) => el('li', { textContent: `${clockText(d.hour)}, ${d.text}` }))));
     details.replaceChildren(...parts);
@@ -368,6 +384,7 @@ function direct(now) {
 /** 카메라가 볼 곳. 없으면 마을 전체 */
 function aim(now) {
   if (following && !village.residents[selected]?.alive) following = false;
+  if (speed === 'seek') return null; // 세월이 빨리 흐르는 동안은 마을 전체를 본다
   if (following) return { ...pointOf([selected]), zoom: SCENE_ZOOM };
   // 멈춘 동안에는 보던 장면을 붙들어 두고, 끝난 장면은 바로 잊는다. 나중에 멈췄을 때 되돌아가지 않게
   if (shot && speed !== '0' && (speed !== '1' || now >= shot.until)) shot = null;
@@ -391,7 +408,7 @@ function animate(seconds) {
   effects.update(seconds);
   critters.update(seconds, darkness(village.hour + progress) > 0.6);
   sparkDue -= seconds;
-  if (sparkDue > 0 || speed === 'max') return;
+  if (sparkDue > 0 || speed === 'max' || speed === 'seek') return;
   sparkDue = 0.12;
   for (const r of village.residents) {
     if (!r.alive || !TALKS.has(r.task.kind) || r.id > r.task.with) continue;
@@ -455,8 +472,38 @@ $('open-book').addEventListener('click', () => {
   book.open(village);
 });
 
+let seekUntil = 0; // 이날까지 볼거리가 없으면 그만 찾는다
+/** 다음 사건이 벌어지는 시각까지 건너가, 1배속으로 바꾸고 그 장면을 보여 준다 */
+function seek(now) {
+  const who = following ? selected : null;
+  for (let hours = 1; hours <= SEEK_HOURS_PER_FRAME; hours++) {
+    const before = village.events.at(-1) ?? null;
+    step(village);
+    scene.plan();
+    checkGuesses();
+    const fresh = village.events.slice(village.events.indexOf(before) + 1);
+    const sight = sights.find(village, fresh, who);
+    const gone = !village.residents.some((r) => r.alive) || (who !== null && !village.residents[who].alive);
+    if (!sight && !gone && village.day < seekUntil) continue;
+    setSpeed('1');
+    progress = 0;
+    eventSeen = before;
+    direct(now);
+    // 평소에는 다가가지 않는 작은 소식도, 찾아왔을 때는 그 사람을 보여 준다
+    const near = (sight?.ids ?? []).filter((id) => village.residents[id].alive).slice(0, 1);
+    if (near.length && auto && !following && !shot && !calm.matches) shot = { ids: near, until: now + SCENE_SECONDS * 1000 };
+    toastSeen = sight?.event ? village.events[village.events.indexOf(sight.event) - 1] ?? null : before;
+    toastUntil = 0;
+    if (!sight) results.push({ kind: 'quiet', who: null, other: null, text: gone ? '더 찾아볼 일이 없습니다.' : '한 해 동안 별일 없이 조용했습니다.' });
+    return hours;
+  }
+  progress = 1; // 건너가는 동안은 모두 할 일을 하는 자리에 서 있다
+  return SEEK_HOURS_PER_FRAME;
+}
+
 function advance(seconds, now) {
   if (speed === '0') return 0;
+  if (speed === 'seek') return seek(now);
   if (speed === 'max') {
     const until = performance.now() + MAX_BUDGET_MS;
     let hours = 0;
@@ -489,7 +536,7 @@ function paint() {
   const width = Math.round(canvas.clientWidth * dpr);
   const height = Math.round((width * WORLD.h) / WORLD.w);
   if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
-  const low = scene.draw(progress, clock, selected, speed !== 'max', speed === '0' || speed === '1', { critters, effects });
+  const low = scene.draw(progress, clock, selected, speed !== 'max' && speed !== 'seek', speed === '0' || speed === '1', { critters, effects });
   const view = camera.view();
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(low, view.x, view.y, view.w, view.h, 0, 0, width, height);
@@ -508,7 +555,7 @@ function paint() {
     const c = scene.center(r, progress);
     const chosen = r.id === selected;
     // 지도가 아주 작을 때는 이름표가 이웃을 가리므로 고른 사람만 보여 준다
-    if (!chosen && (speed === 'max' || c.inside || crowded || canvas.clientWidth < 260)) continue;
+    if (!chosen && (speed === 'max' || speed === 'seek' || c.inside || crowded || canvas.clientWidth < 260)) continue;
     const y = sy(c.inside ? c.y + 27 : c.y + c.tall + 1) + (c.inside ? 0 : size * 0.65); // 발밑에 붙인다. 작은 지도에서 키 작은 아이를 가리지 않게
     const w = ctx.measureText(r.name).width + size * 0.7;
     const x = Math.min(width - w / 2, Math.max(w / 2, sx(c.x)));
@@ -576,6 +623,7 @@ function paintHints(sx, sy, size, dpr) {
   };
   ctx.font = `600 ${size}px ${getComputedStyle(document.body).fontFamily}`;
   if (answer) label(answer.say, sx(answer.x), sy(answer.y) - 20 * dpr);
+  if (speed === 'seek') label(following ? `${village.residents[selected].name}의 다음 일을 찾는 중` : '다음 사건을 찾는 중', canvas.width / 2, canvas.height - size * 1.4);
   if (speed === '1' && everyoneAsleep()) label('모두 잠든 밤은 빨리 흘러갑니다', canvas.width / 2, canvas.height - size * 1.4);
 }
 
@@ -615,7 +663,8 @@ function frame(now) {
     lastPanel = now;
     textDue = false;
   }
-  if (speed !== '0') showToast(now);
+  if (speed === 'seek') $('toast').hidden = true;
+  else if (speed !== '0') showToast(now);
   else if (now >= toastUntil) $('toast').hidden = true; // 멈춰 두고 볼 때 지도를 계속 가리지 않는다
   if (speed === '0' && !dirty) return;
   // 그리기가 벅찬 기기에서는 두 번에 한 번만 그린다
@@ -666,6 +715,12 @@ function setSpeed(value) {
   if (Number(speed) !== 1 && speed !== '0') toastSeen = village.events.at(-1) ?? null; // 빨리 감은 동안의 소식은 다시 띄우지 않는다
   speed = value;
   if (speed === '10' || speed === 'max') following = false;
+  if (speed === 'seek') {
+    seekUntil = village.day + SEEK_DAYS;
+    sights.skip(village);
+    shot = null;
+    effects.clear();
+  } else if (progress >= 1) progress = 0; // 건너가다 멈췄을 때
   dirty = true;
   showText();
   for (const b of document.querySelectorAll('[data-speed]')) b.setAttribute('aria-pressed', String(b.dataset.speed === value));
@@ -682,6 +737,7 @@ function begin(seed) {
   eventSeen = village.events.at(-1) ?? null;
   effects.clear();
   guesses.reset();
+  sights.reset();
   results.length = 0;
   camera.jump();
   progress = 0;
@@ -695,6 +751,7 @@ function begin(seed) {
   $('toast').hidden = true;
   delete $('questions').dataset.shown;
   showText();
+  if (speed === 'seek') setSpeed('1');
   const url = new URL(location.href);
   url.searchParams.set('seed', String(seed));
   history.replaceState(null, '', url);

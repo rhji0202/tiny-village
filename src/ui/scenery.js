@@ -1,39 +1,42 @@
 // 환경과 건물 그림. 바닥은 한 번만 그려 두고, 건물과 나무는 앞뒤 순서에 맞춰 사람과 함께 그린다.
 import { blob, canvas, grain, outline, rect, stamp } from './pixels.js';
 import { FIELD, HOMES, KITCHEN, MAP, PLAZA, POND, ROADS, TILE } from './places.js';
+import { AUTUMN, LAND, LEAVES, SUMMER, WINTER } from './seasons.js';
 
 const LINE = '#33281f';
 const px = (t) => Math.round(t * TILE);
 
-export function ground() {
+export function ground(season = SUMMER) {
+  const { grass, forest, litter, count } = LAND[season];
   const [img, g] = canvas(MAP.w * TILE, MAP.h * TILE);
   const { width: W, height: H } = img;
-  rect(g, '#7fb45a', 0, 0, W, H);
+  rect(g, grass[0], 0, 0, W, H);
   // 풀밭의 얼룩과 풀잎
   for (let y = 0; y < H; y += 4) for (let x = 0; x < W; x += 4) {
     const n = grain(x >> 4, y >> 4, 1) * 0.6 + grain(x, y, 2) * 0.4;
-    if (n > 0.68) rect(g, '#8abf62', x, y, 4, 4);
-    else if (n < 0.28) rect(g, '#75aa53', x, y, 4, 4);
+    if (n > 0.68) rect(g, grass[1], x, y, 4, 4);
+    else if (n < 0.28) rect(g, grass[2], x, y, 4, 4);
   }
   for (let i = 0; i < 420; i++) {
     const x = Math.floor(grain(i, 1, 3) * W);
     const y = Math.floor(grain(i, 2, 3) * H);
-    rect(g, '#5f9445', x, y, 1, 2);
-    rect(g, '#5f9445', x + 2, y + 1, 1, 1);
-    rect(g, '#9dcc70', x + 1, y - 1, 1, 2);
+    rect(g, grass[3], x, y, 1, 2);
+    rect(g, grass[3], x + 2, y + 1, 1, 1);
+    rect(g, grass[4], x + 1, y - 1, 1, 2);
   }
-  const petals = ['#fff6d8', '#f4a6b8', '#f3cf57', '#c9b2ea'];
-  for (let i = 0; i < 70; i++) {
+  for (let i = 0; i < count; i++) {
     const x = Math.floor(grain(i, 5, 4) * W);
     const y = Math.floor(grain(i, 6, 4) * H);
-    rect(g, petals[i % 4], x - 1, y, 3, 1);
-    rect(g, petals[i % 4], x, y - 1, 1, 3);
-    rect(g, '#d98a2b', x, y, 1, 1);
+    const color = litter[i % litter.length];
+    rect(g, color, x - 1, y, 3, 1);
+    if (season === AUTUMN) continue; // 낙엽은 납작하게 누워 있다
+    rect(g, color, x, y - 1, 1, 3);
+    if (season !== WINTER) rect(g, '#d98a2b', x, y, 1, 1);
   }
   // 숲 바닥
   for (let y = 0; y < px(4.7); y++) for (let x = 0; x < W; x += 2) {
     const edge = px(4.3) + Math.round(Math.sin(x / 17) * 4 + grain(x >> 2, 0, 9) * 4);
-    if (y < edge) rect(g, grain(x, y, 5) > 0.82 ? '#56873f' : '#4c7a3a', x, y, 2, 1);
+    if (y < edge) rect(g, forest[grain(x, y, 5) > 0.82 ? 1 : 0], x, y, 2, 1);
   }
 
   // 흙길
@@ -83,7 +86,7 @@ export function ground() {
 const ROOFS = [['#c4553f', '#9f3f2e', '#dc7459'], ['#4d7ea8', '#396084', '#6b9cc4'], ['#c98b3b', '#a06a25', '#e0a95b'], ['#6d8f4e', '#527038', '#8aad68'], ['#8a5f93', '#694571', '#a87db1']];
 const WALLS = [['#f1e3c6', '#d6c29c'], ['#e9d3b0', '#cbb088'], ['#dfe3dc', '#bcc4bb']];
 
-function roof(g, [base, dark, light], x, y, w, h) {
+function roof(g, [base, dark, light], x, y, w, h, snowy = false) {
   // 박공지붕. 줄마다 기와 그늘을 넣는다
   for (let j = 0; j < h; j++) {
     const inset = Math.max(0, Math.round((h - 1 - j) * 0.45));
@@ -92,10 +95,18 @@ function roof(g, [base, dark, light], x, y, w, h) {
     rect(g, light, x + inset, y + j, 2, 1);
   }
   rect(g, light, x + Math.round(h * 0.45), y, w - Math.round(h * 0.9), 2);
+  if (!snowy) return;
+  // 지붕에 쌓인 눈. 처마 쪽은 들쭉날쭉하게 남는다
+  for (let i = 0; i < w; i++) {
+    const top = Math.max(0, Math.ceil(h - 1 - (Math.min(i, w - 1 - i) + 0.5) / 0.45));
+    const deep = Math.round(h * 0.5 + grain(i >> 2, w, 12) * h * 0.3);
+    if (deep > top) rect(g, '#f4f8f8', x + i, y + top, 1, deep - top);
+    if (deep > top) rect(g, '#c6d5dc', x + i, y + deep, 1, 1);
+  }
 }
 
 /** 집. 창문은 비워 두고, 불빛은 장면에서 상태에 맞춰 칠한다 */
-export function house(i) {
+export function house(i, season = SUMMER) {
   const [img, g] = canvas(44, 46);
   const [wall, shade] = WALLS[i % WALLS.length];
   rect(g, '#8a8074', 30, 2, 6, 13);
@@ -117,14 +128,14 @@ export function house(i) {
   for (const x of [8, 29]) {
     rect(g, '#5e3d25', x, 31, 7, 7);
     rect(g, '#6b4a30', x - 1, 38, 9, 2);
-    for (let k = 0; k < 4; k++) rect(g, ['#e0607a', '#f3cf57', '#fff6d8'][(i + k) % 3], x + k * 2, 37, 1, 1);
+    for (let k = 0; k < 4; k++) if (season !== WINTER) rect(g, ['#e0607a', '#f3cf57', '#fff6d8'][(i + k) % 3], x + k * 2, 37, 1, 1);
   }
-  roof(g, ROOFS[i % ROOFS.length], 1, 6, 42, 17);
+  roof(g, ROOFS[i % ROOFS.length], 1, 6, 42, 17, season === WINTER);
   return outline(img, LINE);
 }
 export const HOUSE = { w: 44, h: 46, foot: 44, windows: [[9, 32], [30, 32]], chimney: [33, 0] };
 
-export function kitchen() {
+export function kitchen(season = SUMMER) {
   const [img, g] = canvas(62, 54);
   rect(g, '#8e4a38', 44, 1, 10, 22);
   rect(g, '#a95f4a', 44, 1, 3, 22);
@@ -142,7 +153,7 @@ export function kitchen() {
   rect(g, '#5e3d25', 36, 32, 14, 19);
   rect(g, '#87592f', 37, 33, 12, 18);
   rect(g, '#f0c75a', 46, 42, 1, 2);
-  roof(g, ['#7c5a44', '#5d4130', '#98735a'], 1, 7, 60, 19);
+  roof(g, ['#7c5a44', '#5d4130', '#98735a'], 1, 7, 60, 19, season === WINTER);
   rect(g, '#f6ecd2', 25, 20, 13, 9);
   rect(g, '#5e3d25', 27, 24, 9, 3);
   rect(g, '#5e3d25', 26, 23, 11, 1);
@@ -191,7 +202,7 @@ export function drawGoods(g, good, fullness, x, y) {
   }
 }
 
-export function tree(kind) {
+export function tree(kind, season = SUMMER) {
   const [img, g] = canvas(36, 46);
   rect(g, '#6b4529', 15, 30, 6, 14);
   rect(g, '#87592f', 15, 30, 2, 14);
@@ -201,23 +212,35 @@ export function tree(kind) {
       const half = Math.round(3 + j * (0.55 + k * 0.14));
       rect(g, j > 11 ? '#274f38' : '#35694a', 18 - half, 2 + k * 10 + j, half * 2, 1);
       rect(g, '#4b8660', 18 - half, 2 + k * 10 + j, Math.max(1, half >> 1), 1);
+      if (season === WINTER && j < 5 + (half % 2)) rect(g, '#f4f8f8', 18 - half, 2 + k * 10 + j, half * 2 - 1, 1);
+    }
+  } else if (season === WINTER) {
+    // 잎이 진 가지. 밑동에서 비스듬히 뻗고, 위쪽에 눈이 얹힌다
+    rect(g, '#7a5a40', 16, 18, 4, 14);
+    for (const [x0, y0, x1, y1, thick] of [[17, 22, 13, 4, 2], [18, 20, 23, 5, 2], [16, 28, 5, 16, 2], [19, 27, 31, 15, 2], [14, 12, 8, 7, 1], [21, 13, 28, 8, 1], [10, 21, 5, 23, 1], [26, 20, 32, 21, 1], [15, 15, 18, 6, 1]]) {
+      const steps = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
+      for (let i = 0; i <= steps; i++) {
+        const [x, y] = [Math.round(x0 + ((x1 - x0) * i) / steps), Math.round(y0 + ((y1 - y0) * i) / steps)];
+        rect(g, '#7a5a40', x, y, thick, 2);
+        if (i > steps * 0.35 && i % 5 < 3) rect(g, '#f4f8f8', x, y - 1, thick, 1);
+      }
     }
   } else {
-    const [dark, mid, light] = kind ? ['#3b6b2f', '#4f8a3d', '#70aa52'] : ['#2f6238', '#427f48', '#62a05c'];
+    const [dark, mid, light] = LEAVES[season][kind];
     for (const [x, y, r] of [[18, 20, 14], [10, 24, 9], [26, 24, 9]]) blob(g, dark, x, y, r, r - 2);
     for (const [x, y, r] of [[17, 17, 12], [10, 21, 7], [25, 21, 7]]) blob(g, mid, x, y, r, r - 2);
     for (const [x, y, r] of [[14, 12, 6], [8, 19, 3], [23, 16, 4]]) blob(g, light, x, y, r, r - 2);
-    if (kind) for (const [x, y] of [[9, 24], [20, 13], [26, 22], [16, 24], [24, 28]]) rect(g, '#d8503f', x, y, 2, 2);
+    if (kind && (season === SUMMER || season === AUTUMN)) for (const [x, y] of [[9, 24], [20, 13], [26, 22], [16, 24], [24, 28]]) rect(g, '#d8503f', x, y, 2, 2);
   }
   return outline(img, '#24382a');
 }
 export const TREE = { w: 36, h: 46, foot: 43 };
 
-export function well() {
+export function well(season = SUMMER) {
   const [img, g] = canvas(24, 30);
   rect(g, '#7a5334', 4, 8, 2, 14);
   rect(g, '#7a5334', 18, 8, 2, 14);
-  roof(g, ROOFS[1], 1, 2, 22, 8);
+  roof(g, ROOFS[1], 1, 2, 22, 8, season === WINTER);
   rect(g, '#9c9386', 3, 19, 18, 9);
   rect(g, '#b8afa1', 3, 19, 18, 2);
   rect(g, '#2f6d8c', 6, 20, 12, 2);
@@ -227,7 +250,6 @@ export function well() {
   return outline(img, LINE);
 }
 
-/** 밭의 곡식. stage 0(싹)~3(이삭) */
 /** 떠돌이 상인의 수레와 나귀 (왼쪽을 본다) */
 export const WAGON = { w: 52, h: 32, foot: 30 };
 export function wagon() {
@@ -254,7 +276,7 @@ export function wagon() {
   return outline(img, '#2b2320');
 }
 
-/** dry: 흉년이라 이삭이 시들었는지 */
+/** 밭의 곡식. stage 0(싹)~3(이삭), dry: 흉년이라 이삭이 시들었는지 */
 export function crop(g, x, y, stage, sway, dry = false) {
   if (dry) {
     // 군데군데 비고, 남은 것도 고개를 숙인다
@@ -274,3 +296,29 @@ export function crop(g, x, y, stage, sway, dry = false) {
   rect(g, stage === 3 ? '#b98a30' : '#79ad52', x, y - tall + 2, 1, 2);
   rect(g, stage === 3 ? '#f0cf73' : '#8abf62', x + 1 + sway, y - tall - 1, 2, stage === 3 ? 3 : 1);
 }
+
+// 집 처마 밑에 거는 것들. 간직한 물건의 이름은 src/sim/config.js의 keepsakes와 같다
+const TOKENS = {
+  꽃신: ['.......', '.......', 'r.....r', 'rr...rr', 'rrwrrrr', '.rrrrr.'],
+  바람개비: ['rr..b..', '.rr.bb.', '..rkb..', '..ykg..', '.yy.gg.', '..y..gg'],
+  '비단 댕기': ['..rrr..', '..r.r..', '..rrr..', '..rrr..', '..ryr..', '..r.r..'],
+  옥가락지: ['.......', '..ggg..', '.g...g.', '.g...g.', '.g...g.', '..ggg..'],
+  '나무 피리': ['.....nn', '....nkn', '...nnn.', '..nkn..', '.nnn...', '.nn....'],
+  그림책: ['.......', 'wwwkwww', 'wbwkwrw', 'wbwkwrw', 'wwwkwww', '.......'],
+  놋숟가락: ['....yy.', '...yyyy', '...yyy.', '..y....', '.y.....', 'y......'],
+  조각보: ['rrrbbbb', 'rrrbbbb', 'rrrbbbb', 'yyyyggg', 'yyyyggg', 'yyyyggg'],
+  farmer: ['nnnnnnn', 'nn.y.nn', 'nyyyyyn', 'nn.y.nn', 'nn.y.nn', 'nnnnnnn'],
+  woodcutter: ['nnnnnnn', 'nnwwnnn', 'nwwwknn', 'nnwkwnn', 'nnnnkwn', 'nnnnnnn'],
+  cook: ['nnnnnnn', 'nnwnwnn', 'nnnwnnn', 'nrrrrrn', 'nnrrrnn', 'nnnnnnn'],
+};
+const TOKEN_COLORS = { r: '#d8506f', b: '#3f7fc1', y: '#f0c75a', g: '#3fa17a', n: '#6b4529', w: '#fffdf6', k: '#33281f' };
+export const TOKEN_NAMES = Object.keys(TOKENS);
+export function tokens() {
+  return Object.fromEntries(Object.entries(TOKENS).map(([name, rows]) => {
+    const [img, g] = canvas(7, 6);
+    stamp(g, rows, TOKEN_COLORS, 0, 0);
+    return [name, img];
+  }));
+}
+/** 처마 밑 네 자리의 왼쪽 위 (집 그림 안의 픽셀) */
+export const HOOKS = [[7, 24], [29, 24], [15, 21], [22, 21]];
